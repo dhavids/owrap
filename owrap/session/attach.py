@@ -66,7 +66,7 @@ def attach(session, target_session_id: str = None) -> None:
     print(f"ATTACHED session={sid}  prev_session_for_this_window={prev or '-'}")
     print_orientation(
         sid, url, plan_path, input_path,
-        context_path=cp, attach=True,
+        context_path=cp,
         runner_enabled=_read_config().get("owrap_runner_enabled", True),
         target=_orientation_target(sid),
     )

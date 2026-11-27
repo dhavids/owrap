@@ -6,6 +6,7 @@ Each session has `{{OWRAP_HOME}}/sessions/<sid>/context.md` with these
 sections:
 
 - `## Focus`: current task or direction.
+- `## Read Now`: up to three files to open before continuing.
 - `## Active Plan`: a short view of the session plan.
 - `## Key Locations`: paths useful to ongoing work.
 - `## Decisions`: choices made in this session.

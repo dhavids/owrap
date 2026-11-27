@@ -1,10 +1,6 @@
 """
-The planner's self-service fallback for `owrap ctx`/`updr`/`uall` when
-opencode is down: print which real files to update and how (same
-target resolution a real dispatch would use), then let the planner
-edit them directly with its own tools.
-`done()` closes out the bookkeeping a successful dispatch would
-otherwise have left behind.
+Manual context and record updates: print the target files and rules,
+then record the result of the edit.
 """
 import os
 import sys
@@ -77,6 +73,8 @@ def template(subproject: str = None) -> None:
     print(
         "## Focus — replace entirely with 1-3 lines on what just "
         "happened (not additive; the old text goes away)\n"
+        "## Read Now — replace entirely with at most 3 `- path — reason` "
+        "lines for the files needed to continue the Focus work\n"
         "## Key Locations — prepend NEW `- path — reason` lines for "
         "source paths relevant to ongoing work; keep at most 5\n"
         "## Decisions — prepend NEW `- decision — why` lines; keep at "
@@ -123,6 +121,9 @@ def template(subproject: str = None) -> None:
 
 
 def _snapshot(owrap_sid: str, repo_id: str, repo_path) -> dict:
+    """
+    Return a repository record's current fact keys and branch origin.
+    """
     text = repo_path.read_text() if repo_path.exists() else ""
     origin = branch_origin(owrap_sid, repo_id)
     return {
@@ -186,15 +187,10 @@ def _print_excerpt(ccsid: str, owrap_sid: str, source: str) -> None:
 
 def done(error: str = None, force: bool = False) -> None:
     """
-    Record that the planner finished a manual context/records update
-    by hand: set `ctx_status` to `ok` (or `failed`, if `error` is
-    given to report the manual attempt itself failed) and advance
-    this window's transcript cursor to now, the same bookkeeping a
-    successful automatic dispatch leaves. Refuses to mark `ok` if
-    none of the target files changed since `owrap ctx get template` ran --
-    catches the planner running `done` without actually having
-    edited anything -- or if a new repository fact lacks its branch
-    origin tag (`force` skips that check).
+    Record a manual update as `ok`, or `failed` when `error` is given,
+    and advance this window's transcript cursor. Marking `ok` requires a
+    changed target file and, unless `force`, branch tags on new
+    repository facts.
     """
     ccsid = os.environ.get("CLAUDE_CODE_SESSION_ID", "").strip()
     source = "claude"
@@ -288,11 +284,8 @@ def _check_origin_tags(owrap_sid: str) -> None:
 
 def _check_manual_update_happened(owrap_sid: str) -> None:
     """
-    Refuse with an error (exit 2) if `owrap ctx get template` was run for this
-    session and none of its listed target files have changed since —
-    the planner either hasn't edited them yet or ran `done`
-    against the wrong session. No-op if `owrap ctx get template` was never run
-    (nothing to compare against) or has already been cleared.
+    Exit with status 2 if no target file has changed since the manual
+    template was printed.
     """
     ctx_state_data = state.read_ctx_state(owrap_sid)
     started_ts = ctx_state_data["ctx"].get("manual_started_ts")

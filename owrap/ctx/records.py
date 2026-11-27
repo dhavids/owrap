@@ -135,6 +135,9 @@ def merge_record_repository(
 
 
 def replace_record_facts(text, heading, entries, origin=None):
+    """
+    Add `entries` under `heading`, replacing lines that share a key.
+    """
     current = extract_section(text, heading)
     ordered = {}
     for line in entries:
@@ -154,6 +157,9 @@ def replace_record_facts(text, heading, entries, origin=None):
 
 
 def record_decision_key(line):
+    """
+    Return a decision line's dedup key, ignoring its date stamp.
+    """
     stripped = re.sub(
         r"^-\s*\d{4}-\d{2}-\d{2}(\s+\d{2}:\d{2})?\s*—\s*", "", line,
     )
@@ -169,7 +175,7 @@ def merge_context(context_block, real_context_path, owrap_sid):
             real_context_path.read_text() if real_context_path.exists() else ""
         )
 
-        for heading in ("## Focus", "## Environment"):
+        for heading in ("## Focus", "## Read Now", "## Environment"):
             new_text = extract_section(context_block, heading)
             if new_text:
                 real_text = replace_section(real_text, heading, new_text)

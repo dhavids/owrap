@@ -28,7 +28,7 @@ modes to the CLI commands and session workflows they use.
 {{ENDIF}}| `--ctx` | Run `{{BIN_DIR}}/owrap ctx start` to dispatch an Update Context task for this window now. |
 | `--updr [subproject]` | Run `{{BIN_DIR}}/owrap updr start [subproject]` to update the session's project node or selected subproject. |
 | `--uall [subproject]` | Run `{{BIN_DIR}}/owrap updr start [subproject] --ctx` to update records and context together in one dispatch. |
-| `--ctx manual` / `--updr manual` / `--uall manual` | Skip the dispatch — run `{{BIN_DIR}}/owrap ctx template` directly, edit the files it lists by hand per its instructions, then `{{BIN_DIR}}/owrap ctx done` (or `{{BIN_DIR}}/owrap updr done`; both finalize the same session) — pass `--error "<reason>"` to record that the manual attempt itself failed instead of succeeding. Use whenever opencode is already known down (`{{BIN_DIR}}/owrap self get opencode`) instead of dispatching into a failure you'd have to fall back from anyway. |
+| `--ctx manual` / `--updr manual` / `--uall manual` (aliases `--uallm`, `--muall`) | Skip the dispatch — run `{{BIN_DIR}}/owrap ctx template` directly, edit the files it lists by hand per its instructions, then `{{BIN_DIR}}/owrap ctx done` (or `{{BIN_DIR}}/owrap updr done`; both finalize the same session) — pass `--error "<reason>"` to record that the manual attempt itself failed instead of succeeding. Use whenever opencode is already known down (`{{BIN_DIR}}/owrap self get opencode`) instead of dispatching into a failure you'd have to fall back from anyway. |
 | `--end` | Check for significant run (see `{{SELF_PATH}}` § Update Protocol) → if yes, run `--updr` first. Then run `{{BIN_DIR}}/owrap stop` (reversible via `{{BIN_DIR}}/owrap session restore <id>`). |
 | `--prune` | Read `{{SELF_PATH}}` § Decision Pruning and follow it to the letter. |
 | `--collapse [session-id]` | Read `{{SELF_PATH}}` § Collapse and follow it to the letter. |
@@ -57,13 +57,15 @@ Plan file required while the runner is enabled — design/maintain it via `--pla
 
 ## DO NOW Protocol
 
-`#DO NOW` can appear in any output —{{IF:RUNNER_ENABLED}} session hooks, task output, exec logs, context-manager dispatch{{ENDIF}}{{IF:RUNNER_DISABLED}} context-manager dispatch only, while disabled{{ENDIF}}. When you see it, read the instruction that follows the `#DO NOW` marker and do what it says to the letter.
+`#DO NOW` can appear in any output —{{IF:RUNNER_ENABLED}} session hooks, task output, exec logs, context-manager dispatch{{ENDIF}}{{IF:RUNNER_DISABLED}} session hooks and context-manager dispatch only, while disabled{{ENDIF}}. When you see it, read the instruction that follows the `#DO NOW` marker and do what it says to the letter.
 
 {{IF:RUNNER_ENABLED}}After each executor run, scan the completion summary or last ~20 lines of output for `#DO NOW`. If present, follow the instruction.{{ENDIF}}
 
-After any compaction, run `{{BIN_DIR}}/owrap refresh` immediately. Also
-scan the last ~20 lines of output for `#DO NOW` in case one fired, and
-follow whatever instruction it carries.
+After any compaction, the session hook adds the `owrap refresh` output; do not
+run it again. Run `{{BIN_DIR}}/owrap refresh` only if no output was added. Read
+the files under READ NOW before anything else. If there is no session, tell the
+user. Also scan the last ~20 lines of output for `#DO NOW` in case one fired,
+and follow whatever instruction it carries.
 
 {{IF:RUNNER_ENABLED}}
 ## Allowed
