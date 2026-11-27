@@ -12,8 +12,7 @@ from .paths import (
 
 PLACEHOLDER_RE = re.compile(r"\{\{([A-Z_]+)\}\}")
 
-# Matches only innermost {{IF:FLAG}}...{{ENDIF}} blocks (no nested {{IF:}} inside), so
-# process_conditionals can resolve nested blocks from the inside out.
+# Matches only innermost {{IF:FLAG}}...{{ENDIF}} blocks
 COND_RE = re.compile(r"\{\{IF:([A-Z_]+)\}\}((?:(?!\{\{IF:)[\s\S])*?)\{\{ENDIF\}\}")
 ROLE_FILE_NAMES = ("CLAUDE.md", "AGENTS.md")
 HARNESS_FILES = {
@@ -30,6 +29,8 @@ MANAGED_BLOCK_RE = re.compile(
     r"<!-- owrap:([a-z-]+) -->[\s\S]*?<!-- /owrap:\1 -->\n?",
 )
 
+
+# Roles and Placeholders
 
 def resolve_role_files(config: dict) -> dict:
     """
@@ -107,6 +108,8 @@ def resolve_placeholders(config: dict, workspace_name: str) -> dict:
         "PLANNER_MANUAL_PATH": str(Path(workspace) / role_files["planner"][0]),
     }
 
+
+# Instructions
 
 def read_instruction_sections(path: Path) -> dict[str, str]:
     """
@@ -253,30 +256,30 @@ def _add_workspace_instructions(path: Path, content: str):
     path.write_text(f"{base}\n\n## Workspace Instructions\n\n{content}\n")
 
 
+# Rendering
+
 def substitute(text: str, placeholders: dict) -> str:
-    def _r(m):
-        k = m.group(1)
-        return placeholders.get(k, m.group(0))
-    return PLACEHOLDER_RE.sub(_r, text)
+    """
+    Replace known {{NAME}} placeholders, leaving unknown ones as they are.
+    """
+    def replace(match):
+        return placeholders.get(match.group(1), match.group(0))
+    return PLACEHOLDER_RE.sub(replace, text)
 
 
 def process_conditionals(text: str, flags: dict) -> str:
     """
-    Strip {{IF:FLAG}}...{{ENDIF}} blocks where flags[FLAG] is falsy.
-    Keep block contents otherwise. Supports nesting: repeatedly resolves
-    innermost blocks until none remain.
-
-    Stripped blocks can leave runs of blank lines behind at their old
-    boundary; these are collapsed to a single blank line between sections.
+    Strip {{IF:FLAG}}...{{ENDIF}} blocks, including nested ones, whose
+    flag is falsy, and keep the contents of the rest.
     """
-    def _r(m):
-        flag = m.group(1)
-        content = m.group(2)
-        return content if flags.get(flag) else ""
+    def resolve_block(match):
+        return match.group(2) if flags.get(match.group(1)) else ""
+    # Resolve innermost blocks until none remain
     prev = None
     while prev != text:
         prev = text
-        text = COND_RE.sub(_r, text)
+        text = COND_RE.sub(resolve_block, text)
+    # Collapse blank runs left by stripped blocks
     return re.sub(r"\n{3,}", "\n\n", text)
 
 
@@ -316,6 +319,7 @@ def stage_claude(
     executable = _executable(bin_dir, "owrap")
     values["PERMIT_COMMAND"] = f"{executable} p"
     values["CTX_COMMAND"] = f"{executable} ctx get hook"
+    values["REFRESH_COMMAND"] = f"{executable} refresh"
     _stage_harness("claude", out_dir, flags, values)
 
 
@@ -334,6 +338,8 @@ def stage_codex(
     values["CTX_COMMAND"] = f"{executable} ctx get hook"
     _stage_harness("codex", out_dir, flags, values)
 
+
+# Flags and Permissions
 
 def resolve_flags(config: dict) -> dict:
     """
@@ -414,14 +420,12 @@ def render_allowed_section(
     return "\n".join(lines)
 
 
+# Workspace Files
+
 def merge_into_workspace_file(dest_path: Path, content: str, marker: str):
     """
-    Merge content into dest_path wrapped in owrap markers.
-
-    Marker open: ``<!-- owrap:<marker> -->``  close: ``<!-- /owrap:<marker> -->``
-    - If dest doesn't exist: create with marker-wrapped content.
-    - If dest exists and contains open marker: replace only the block between markers.
-    - If dest exists but has no markers: prepend marker-wrapped content to existing file.
+    Write content between owrap markers into dest_path, replacing an
+    existing block or prepending one.
     """
     open_marker = f"<!-- owrap:{marker} -->"
     close_marker = f"<!-- /owrap:{marker} -->"
@@ -443,9 +447,7 @@ def merge_into_workspace_file(dest_path: Path, content: str, marker: str):
             dest_path.write_text(before + wrapped + after.lstrip("\n"))
             return
 
-
-    # No markers found — prepend
-
+    # No markers found, so prepend
     dest_path.write_text(wrapped + existing)
 
 
@@ -468,6 +470,8 @@ def _strip_marker_block(dest_path: Path, marker: str):
     after = existing[close_idx + len(close_marker):]
     dest_path.write_text(before + after.lstrip("\n"))
 
+
+# Staging
 
 def stage_all(workspace_name: str) -> Path:
     """

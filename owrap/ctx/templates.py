@@ -32,6 +32,11 @@ CTX_CONTEXT_BLOCK = (
     """or next steps and is waiting for the user to choose ("say which", """
     """"I'd suggest", "want me to"), add one `Suggestions: ...` line """
     """listing them as still open.>
+## Read Now
+<at most 3 lines, `- path — reason`: the files that must be opened to """
+    """continue the Focus work. This fully replaces the old list, so write """
+    """it whenever you write Focus. Use only exact paths shown in the """
+    """excerpt. Omit this heading if no such file is shown.>
 ## Key Locations
 <NEW entries only, one per line — `- path — reason` ONLY for source-code """
     """paths relevant to ongoing/future work (e.g. a function that was """

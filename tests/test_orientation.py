@@ -23,7 +23,7 @@ def _repository_target(repository_id):
     )
 
 
-def test_self_referential_project_gets_self_md_reload_note(
+def test_self_referential_project_gets_self_md_note(
     monkeypatch, capsys, tmp_path,
 ):
     self_path = tmp_path / "self.md"
@@ -37,12 +37,12 @@ def test_self_referential_project_gets_self_md_reload_note(
         "sid1", target=_project_target("owrap"),
     )
     out = capsys.readouterr().out
-    assert "RELOAD" in out
+    assert "READ NOW" in out
     assert str(self_path) in out
     assert "self-referential session" in out
 
 
-def test_non_owrap_project_gets_no_self_md_reload_note(monkeypatch, capsys):
+def test_non_owrap_project_gets_no_self_md_note(monkeypatch, capsys):
     monkeypatch.setattr(
         "owrap.utils.paths.resolve_general_instruction_path", lambda sid: None,
     )
@@ -54,10 +54,10 @@ def test_non_owrap_project_gets_no_self_md_reload_note(monkeypatch, capsys):
         "sid1", target=_project_target("myproject"),
     )
     out = capsys.readouterr().out
-    assert "RELOAD" not in out
+    assert "self-referential session" not in out
 
 
-def test_repository_only_session_gets_no_self_md_reload_note(monkeypatch, capsys):
+def test_repository_only_session_gets_no_self_md_note(monkeypatch, capsys):
     monkeypatch.setattr(
         "owrap.utils.paths.resolve_general_instruction_path", lambda sid: None,
     )
@@ -69,10 +69,10 @@ def test_repository_only_session_gets_no_self_md_reload_note(monkeypatch, capsys
         "sid1", target=_repository_target("owrap"),
     )
     out = capsys.readouterr().out
-    assert "RELOAD" not in out
+    assert "self-referential session" not in out
 
 
-def test_owrap_subproject_still_gets_self_md_reload_note(monkeypatch, capsys, tmp_path):
+def test_owrap_subproject_still_gets_self_md_note(monkeypatch, capsys, tmp_path):
     self_path = tmp_path / "self.md"
     monkeypatch.setattr(
         "owrap.utils.paths.resolve_general_instruction_path", lambda sid: None,

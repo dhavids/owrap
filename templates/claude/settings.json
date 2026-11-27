@@ -33,8 +33,8 @@
         "matcher": "compact",
         "hooks": [{
           "type": "command",
-          "command": "echo '{\"hookSpecificOutput\":{\"hookEventName\":\"SessionStart\",\"additionalContext\":\"#DO NOW\\nSession was just compacted. Run ~/bin/owrap refresh immediately as the first action, then read context.md.\"}}'",
-          "timeout": 5
+          "command": "echo '#DO NOW'; echo 'Session was just compacted and this is the refresh output. Do not run it again. Read the READ NOW files before anything else.'; {{REFRESH_COMMAND}} 2>&1 || echo 'Refresh failed: report this to the user before doing anything else.'",
+          "timeout": 60
         }]
       }
     ]

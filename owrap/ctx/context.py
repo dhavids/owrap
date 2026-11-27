@@ -1,23 +1,18 @@
 """
-context.md's own structure: the section skeleton every session's
-context file shares, the Session header fields synced onto it, and
-the per-section line caps that keep it from growing unbounded. This
-is the one place that defines what a context.md looks like -- the
-entry point for creating or resyncing one, whoever the caller is
-(a brand-new session, a refresh, a dispatch). `records.py` owns the
-file's model-driven *content* merges (Focus/Decisions/etc from a
-dispatch), not its structure.
+context.md structure: sections, session header and line caps.
 """
 import re
 from pathlib import Path
 
 SECTIONS = (
-    "## Focus", "## Active Plan", "## Key Locations", "## Decisions",
-    "## Environment", "## How To", "## Frequent Files", "## Recent",
+    "## Focus", "## Read Now", "## Active Plan", "## Key Locations",
+    "## Decisions", "## Environment", "## How To", "## Frequent Files",
+    "## Recent",
 )
 
 SECTION_LINE_CAPS = {
     "## Focus": 5,
+    "## Read Now": 3,
     "## Active Plan": 3,
     "## Key Locations": 5,
     "## Decisions": 7,
@@ -82,11 +77,9 @@ def sync_header(path: Path, fields: dict, drop: tuple = ()) -> None:
 
 def cap_sections(path: Path) -> None:
     """
-    Trim every section in `path` down to its line cap in
-    `SECTION_LINE_CAPS`, oldest entries first. Silently no-ops on
-    any read/write failure -- capping is best-effort housekeeping,
-    never worth failing the caller over.
+    Trim each section in `path` to its cap in `SECTION_LINE_CAPS`.
     """
+    # Capping is best effort, so read and write failures are ignored
     try:
         lines = path.read_text().splitlines()
     except OSError:

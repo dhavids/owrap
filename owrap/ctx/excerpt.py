@@ -29,6 +29,9 @@ def ts_ns(stamp) -> int | None:
 
 
 def latest_event_ns(lines):
+    """
+    Return the newest transcript timestamp in nanoseconds, or None.
+    """
     latest = None
     for line in lines:
         try:
@@ -73,10 +76,9 @@ def fmt_ts_ns(ns: int) -> str:
 
 def last_attach_ts_ns(lines: list, owrap_sid: str) -> int:
     """
-    Nanosecond timestamp of the most recent
+    Return the nanosecond timestamp of the latest
     `__OWRAP_EXPORT__ SESSION_ID=<owrap_sid>` marker in the transcript,
-    printed by every owrap start/attach/refresh/sub/spawn. Returns 0 if
-    the marker never appears.
+    or 0 if there is none.
     """
     marker = f"__OWRAP_EXPORT__ SESSION_ID={owrap_sid}"
     latest = 0
@@ -94,7 +96,10 @@ def last_attach_ts_ns(lines: list, owrap_sid: str) -> int:
 
 
 def is_context_update_request(text: str) -> bool:
-    command = r"(?:--uall|--ctx|--updr|owrap\s+(?:ctx|updr))\b"
+    """
+    True when a prompt asks for a context or record update.
+    """
+    command = r"(?:--uallm|--muall|--uall|--ctx|--updr|owrap\s+(?:ctx|updr))\b"
     return bool(
         re.search(rf"^\s*`?{command}", text, re.IGNORECASE)
         or re.search(
@@ -105,6 +110,9 @@ def is_context_update_request(text: str) -> bool:
 
 
 def is_context_update_command(command: str) -> bool:
+    """
+    True when a shell command runs an owrap context or record update.
+    """
     return bool(re.search(
         r"(?:^|[/\s])owrap\s+(?:ctx|updr|ctx-worker)\b",
         command,
@@ -114,6 +122,10 @@ def is_context_update_command(command: str) -> bool:
 def has_recognized_transcript_entries(
     lines: list, cursor_ns: int, source: str,
 ) -> bool:
+    """
+    True when any entry after `cursor_ns` is of a type the source's
+    extractor reads.
+    """
     for line in lines:
         try:
             entry = json.loads(line)
@@ -139,12 +151,8 @@ def has_recognized_transcript_entries(
 
 def extract_excerpt_lines(lines: list, cursor_ns: int) -> list:
     """
-    Return excerpt lines from transcript JSONL lines timestamped after
-    `cursor_ns`: assistant prose text, real Bash commands and
-    Edit/Write/Read file paths from tool_use blocks (prefixed
-    `$ `/`[Name] ` so the model can tell narration from a literal
-    invocation), and the useful part of each tool_result for those
-    tracked tools (see `extract_useful_lines`).
+    Return assistant prose, Bash commands, file paths and the useful part
+    of their results from transcript lines after `cursor_ns`.
     """
     texts = []
     pending = {}

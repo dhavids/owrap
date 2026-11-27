@@ -1,10 +1,10 @@
-import io as _io
-import json as _json
-import re as _re
-import shutil as _shutil
-import sys as _sys
-import textwrap as _tw
-from pathlib import Path as _Path
+import io
+import json
+import re
+import shutil
+import sys
+import textwrap
+from pathlib import Path
 
 
 def _name_notices(target) -> list:
@@ -28,60 +28,73 @@ def print_orientation(
     session_id, url=None, plan_path=None,
     input_path=None, context_path=None,
     memory_path=None, project_path=None,
-    attach=False, runner_enabled=True, target=None,
+    runner_enabled=True, target=None,
 ):
     """
     Print the session orientation banner: server URL, plan/context
     paths, and memory/project links.
     """
-    _in_path = bool(_shutil.which("oread"))
-    _buf = _io.StringIO()
-    _orig_out = _sys.stdout
-    _sys.stdout = _buf
+    # Buffer the banner so commands can be rewritten
+    in_path = bool(shutil.which("oread"))
+    buf = io.StringIO()
+    orig_out = sys.stdout
+    sys.stdout = buf
     sep = "─" * 65
     focus = ""
+    read_now = []
     plan_steps = []
     env_line = ""
     ctx_status = None
+    # Last context update status
     if session_id and context_path:
-        _state_path = _Path(context_path).parent / "ctx_state.json"
-        if _state_path.exists():
+        state_path = Path(context_path).parent / "ctx_state.json"
+        if state_path.exists():
             try:
                 ctx_status = (
-                    _json.loads(_state_path.read_text())
+                    json.loads(state_path.read_text())
                     .get("ctx", {}).get("status")
                 )
-            except (_json.JSONDecodeError, OSError):
+            except (json.JSONDecodeError, OSError):
                 pass
+    # Sections read from context.md
     if context_path:
-        _cp = _Path(context_path)
-        if _cp.exists():
-            _text = _cp.read_text()
-            _m = _re.search(
+        context_file = Path(context_path)
+        if context_file.exists():
+            text = context_file.read_text()
+            match = re.search(
                 r"^## Focus\s*\n(.+?)(?=\n## |\Z)",
-                _text, _re.DOTALL | _re.MULTILINE,
+                text, re.DOTALL | re.MULTILINE,
             )
-            if _m:
-                focus = _m.group(1).strip()
-            _m = _re.search(
-                r"^## Active Plan\s*\n(.+?)(?=\n## |\Z)",
-                _text, _re.DOTALL | _re.MULTILINE,
+            if match:
+                focus = match.group(1).strip()
+            match = re.search(
+                r"^## Read Now[ \t]*$(.*?)(?=^## |\Z)",
+                text, re.DOTALL | re.MULTILINE,
             )
-            if _m:
-                plan_steps = _re.findall(
-                    r"^(?:\d+\. \[ \]|- \[ \])\s+(.+)$",
-                    _m.group(1), _re.MULTILINE,
+            if match:
+                read_now = re.findall(
+                    r"^- +(.+)$", match.group(1), re.MULTILINE,
                 )[:3]
-            _m = _re.search(
-                r"^## Environment\s*\n(.+?)(?=\n## |\Z)",
-                _text, _re.DOTALL | _re.MULTILINE,
+            match = re.search(
+                r"^## Active Plan\s*\n(.+?)(?=\n## |\Z)",
+                text, re.DOTALL | re.MULTILINE,
             )
-            if _m:
-                for _line in _m.group(1).splitlines():
-                    _line = _line.strip()
-                    if _line and not _line.startswith("session:"):
-                        env_line = _line
+            if match:
+                plan_steps = re.findall(
+                    r"^(?:\d+\. \[ \]|- \[ \])\s+(.+)$",
+                    match.group(1), re.MULTILINE,
+                )[:3]
+            match = re.search(
+                r"^## Environment\s*\n(.+?)(?=\n## |\Z)",
+                text, re.DOTALL | re.MULTILINE,
+            )
+            if match:
+                for line in match.group(1).splitlines():
+                    line = line.strip()
+                    if line and not line.startswith("session:"):
+                        env_line = line
                         break
+    # Session identity and warnings
     print("=== OWRAP SESSION ===")
     server_str = f"   server: {url}" if url else ""
     print(f"  session: {session_id}{server_str}")
@@ -115,6 +128,7 @@ def print_orientation(
                 f"run `owrap ctx`/`owrap updr` again if this is stale",
             )
     print()
+    # Planner role
     if runner_enabled:
         print(
             "You are the planner. Design plans, dispatch work, "
@@ -128,81 +142,88 @@ def print_orientation(
             "and run commands yourself as needed.",
         )
     print()
-    _gi_path = None
+    # Resolve instruction paths
+    gi_path = None
     if session_id:
         try:
-            from ..utils.paths import resolve_general_instruction_path as _rgip
-            _gi_path = _rgip(session_id)
+            from ..utils.paths import resolve_general_instruction_path
+            gi_path = resolve_general_instruction_path(session_id)
         except Exception:
             pass
-    _targets_owrap = bool(
+    targets_owrap = bool(
         target and target.kind == "project" and target.project_id == "owrap",
     )
-    _self_path = None
-    if _targets_owrap:
-        from ..utils.paths import get_self_path as _gsp
-        _self_path = _gsp()
-    if _gi_path or (context_path and attach) or _self_path:
-        print("RELOAD")
-        if _gi_path:
-            print(f"  {_gi_path} — read this file now before continuing.")
-        if context_path and attach:
-            print(
-                f"  {context_path} — also re-read this file "
-                f"for current session context.",
-            )
-        if _self_path:
-            print(
-                f"  {_self_path} — self-referential session (project: "
-                f"owrap); re-read this file too.",
-            )
-    print()
-    _fallback_note = ""
-    if _targets_owrap:
+    self_path = None
+    if targets_owrap:
+        from ..utils.paths import get_self_path
+        self_path = get_self_path()
+    fallback_note = ""
+    if targets_owrap:
         from ..utils.paths import FALLBACK_PLAN, FALLBACK_TASK
         plan_path = FALLBACK_PLAN
         input_path = FALLBACK_TASK
         if runner_enabled:
-            _fallback_note = "  (project=owrap: dispatch via `owrap f <path>`)"
-    print("KEY FILES")
+            fallback_note = "  (project=owrap: dispatch via `owrap f <path>`)"
+    # Files to read before continuing
+    now = []
+    if gi_path:
+        now.append(str(gi_path))
+    if self_path:
+        now.append(f"{self_path} — self-referential session (project: owrap)")
+    if context_path:
+        now.append(f"{context_path} — current session context")
+    now.extend(read_now)
+    if now:
+        print("READ NOW")
+        print("  Read these files before continuing.")
+        for entry in now:
+            print(f"  {entry}")
+        print()
+    # Files to open as needed
+    note = []
     if runner_enabled:
-        print(f"  plan    {plan_path}{_fallback_note}")
-        print(f"  input   {input_path}{_fallback_note}")
+        note.append(f"plan    {plan_path}{fallback_note}")
+        note.append(f"input   {input_path}{fallback_note}")
     if target:
         if target.project_path:
-            print(f"  goals   {target.project_path}#Goals")
-            print(f"  project {target.project_path}")
+            note.append(f"goals   {target.project_path}#Goals")
+            note.append(f"project {target.project_path}")
         for repo_id, repo_path in zip(
             target.repository_ids, target.repository_paths,
         ):
-            print(f"  repo    {repo_id}: {repo_path}")
+            note.append(f"repo    {repo_id}: {repo_path}")
     if memory_path and not target:
-        print(f"  memory  {memory_path}")
+        note.append(f"memory  {memory_path}")
     if project_path and not target:
-        print(f"  project {project_path}")
+        note.append(f"project {project_path}")
+    if note:
+        print("NOTE")
+        print("  Open these when the task needs them.")
+        for entry in note:
+            print(f"  {entry}")
+    # Focus, plan and environment
     if focus or context_path or plan_steps or env_line:
         print()
         print("FOCUS")
         if focus:
-            for _chunk in _tw.wrap(focus, width=100):
-                print(f"  {_chunk}")
-        if context_path:
-            print(f"  context: {context_path}")
+            for chunk in textwrap.wrap(focus, width=100):
+                print(f"  {chunk}")
         if plan_steps and runner_enabled:
             print()
             print("PLAN")
-            for _i, _step in enumerate(plan_steps, 1):
-                _truncated = _step[:80]
-                print(f"  {_i}. [ ] {_truncated}")
+            for i, step in enumerate(plan_steps, 1):
+                truncated = step[:80]
+                print(f"  {i}. [ ] {truncated}")
         if env_line:
             print()
             print("ENV")
             print(f"  {env_line}")
     print()
     print(sep)
-    _sys.stdout = _orig_out
-    _out = _buf.getvalue()
-    if not _in_path:
-        for _cmd in ("oread", "orun", "oexec", "owrap", "owait"):
-            _out = _re.sub(rf'\b{_cmd}\b', f'~/bin/{_cmd}', _out)
-    _sys.stdout.write(_out)
+    # Prefix commands missing from PATH
+    sys.stdout = orig_out
+    out = buf.getvalue()
+    if not in_path:
+        for cmd in ("oread", "orun", "oexec", "owrap", "owait"):
+            out = re.sub(rf'\b{cmd}\b', f'~/bin/{cmd}', out)
+    sys.stdout.write(out)
