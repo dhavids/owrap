@@ -13,6 +13,9 @@ BY_CCSID_DIR = SESSION_INDEX_DIR / "claude"
 BY_OPENCODE_RUN_ID_DIR = SESSION_INDEX_DIR / "opencode"
 BY_CODEX_SESSION_ID_DIR = SESSION_INDEX_DIR / "codex"
 
+
+# Session Files
+
 def _parse(path: Path) -> dict:
     data = {}
     try:
@@ -55,6 +58,8 @@ def session_label(session_id: str) -> str:
     return f"{project}/{subproject}" if subproject else project
 
 
+# Window Anchors
+
 def ccsid_pointer(ccsid: str) -> Path:
     return _pointer(BY_CCSID_DIR, ccsid)
 
@@ -69,6 +74,10 @@ def codex_session_id_pointer(cid: str) -> Path:
 
 def _pointer(directory: Path, name: str) -> Path:
     return directory / name
+
+
+def _detached_marker(directory: Path, token: str) -> Path:
+    return directory.parent / f"{directory.name}_detached" / token
 
 
 def owrap_sid_for_codex_session_id(cid: str) -> str | None:
@@ -119,16 +128,45 @@ def list_sessions() -> list:
     return out
 
 
-def _rebind_stale_anchor(sid: str, token: str, pointer_dir: Path, pointer_fn) -> None:
+def _rebind_stale_anchor(
+    sid: str, token: str, pointer_dir: Path, pointer_fn, session_key: str,
+) -> None:
     """
-    Point `token`'s anchor at `sid` if it doesn't already.
+    Point `token`'s anchor at `sid` and record it in the session file.
     """
     ptr = pointer_fn(token)
     current = ptr.read_text().strip() if ptr.exists() else None
     if current != sid:
         pointer_dir.mkdir(parents=True, exist_ok=True)
         ptr.write_text(sid)
+    _detached_marker(pointer_dir, token).unlink(missing_ok=True)
+    sf = session_file(sid)
+    d = _parse(sf)
+    if d.get(session_key) != token:
+        d[session_key] = token
+        _write(sf, d)
 
+
+def _last_holder(session_key: str, token: str) -> str | None:
+    """
+    Return the single session that last held `token`, or None when no
+    session or several sessions match.
+    """
+    holders = []
+    for sf in session_files():
+        windows = {}
+        # A missing or unreadable ctx_state means no windows recorded
+        try:
+            state = json.loads((sf.parent / "ctx_state.json").read_text())
+            windows = state.get("windows", {})
+        except (OSError, ValueError):
+            pass
+        if _parse(sf).get(f"last_{session_key}") == token or token in windows:
+            holders.append(sf.parent.name)
+    return holders[0] if len(holders) == 1 else None
+
+
+# Resolution
 
 def resolve(mode: str) -> tuple:
     """
@@ -143,10 +181,14 @@ def resolve(mode: str) -> tuple:
         if sf.exists():
             # Keep the ccsid/codex anchor from going stale behind SESSION_ID.
             if ccsid:
-                _rebind_stale_anchor(env_sid, ccsid, BY_CCSID_DIR, ccsid_pointer)
+                _rebind_stale_anchor(
+                    env_sid, ccsid, BY_CCSID_DIR, ccsid_pointer,
+                    "claude_session_id",
+                )
             if cid:
                 _rebind_stale_anchor(
                     env_sid, cid, BY_CODEX_SESSION_ID_DIR, codex_session_id_pointer,
+                    "codex_session_id",
                 )
             return env_sid, sf, "env"
 
@@ -180,6 +222,20 @@ def resolve(mode: str) -> tuple:
                 return sid, sf, "codex_session_id"
             ptr.unlink(missing_ok=True)
 
+    # Reattach a resumed window to the session that last held it
+    if mode == "refresh":
+        anchors = (
+            (ccsid, "claude_session_id", BY_CCSID_DIR, ccsid_pointer),
+            (cid, "codex_session_id", BY_CODEX_SESSION_ID_DIR, codex_session_id_pointer),
+        )
+        for token, key, directory, pointer_fn in anchors:
+            if not token or _detached_marker(directory, token).exists():
+                continue
+            sid = _last_holder(key, token)
+            if sid:
+                _rebind_stale_anchor(sid, token, directory, pointer_fn, key)
+                return sid, session_file(sid), "last_window"
+
     if mode == "start":
         sid = mint_session_id()
         sf = session_file(sid)
@@ -194,16 +250,20 @@ def resolve(mode: str) -> tuple:
         if ccsid:
             BY_CCSID_DIR.mkdir(parents=True, exist_ok=True)
             ccsid_pointer(ccsid).write_text(sid)
+            _detached_marker(BY_CCSID_DIR, ccsid).unlink(missing_ok=True)
         if oid:
             BY_OPENCODE_RUN_ID_DIR.mkdir(parents=True, exist_ok=True)
             opencode_run_id_pointer(oid).write_text(sid)
         if cid:
             BY_CODEX_SESSION_ID_DIR.mkdir(parents=True, exist_ok=True)
             codex_session_id_pointer(cid).write_text(sid)
+            _detached_marker(BY_CODEX_SESSION_ID_DIR, cid).unlink(missing_ok=True)
         return sid, sf, "minted"
 
     return None, None, "missing"
 
+
+# Anchor Binding
 
 def _bind_anchor(
     target_sid: str,
@@ -213,13 +273,8 @@ def _bind_anchor(
     session_key: str,
 ) -> str | None:
     """
-    Bind target_sid to an environment anchor.
-
-    Many anchors of the same type may point at target_sid at once (multi-
-    attach); each individual anchor still points at only one session, so
-    binding it elsewhere first releases its previous session.
-
-    Returns the previous session id pointed at by this anchor, if any.
+    Point an environment anchor at target_sid, releasing it from its
+    previous session, whose id is returned.
     """
     if not env_value:
         return None
@@ -238,6 +293,7 @@ def _bind_anchor(
 
     # Write new pointer
     pointer_path.write_text(target_sid)
+    _detached_marker(pointer_dir, env_value).unlink(missing_ok=True)
     return prev_sid
 
 
@@ -266,8 +322,7 @@ def attached_ccsids(session_id: str) -> list:
 
 def all_attached_ccsid_pairs() -> list:
     """
-    Return (ccsid, owrap_sid) for every currently-attached window, across
-    every owrap session — the reverse direction of `attached_ccsids`.
+    Return (ccsid, owrap_sid) for every attached Claude window.
     """
     if not BY_CCSID_DIR.exists():
         return []
@@ -297,6 +352,8 @@ def all_attached_codex_session_id_pairs() -> list:
             pairs.append((p.name, sid))
     return pairs
 
+
+# Attach Targets
 
 def _suggest_attach_targets(token: str, sessions: list) -> list:
     """
@@ -406,7 +463,7 @@ def print_known_sessions():
     print("Known sessions:")
     for s in list_sessions():
         ccsid_val = s.get("claude_session_id", "-")
-        _cc = ccsid_val[:8] if ccsid_val != "-" else "-"
+        short_id = ccsid_val[:8] if ccsid_val != "-" else "-"
         identity = ""
         if s.get("target_kind") == "project":
             identity = (
@@ -417,7 +474,7 @@ def print_known_sessions():
             identity = f" repository={s.get('repository_id', '-')}"
         print(
             f"  {s['session_id']}  started={s.get('started', '-')}  "
-            f"ccsid={_cc}{identity}",
+            f"ccsid={short_id}{identity}",
         )
 
 
@@ -444,6 +501,8 @@ def resolve_session_or_exit(token: str, print_known_on_none: bool = False) -> st
     print(format_ambiguous_attach_error(token, differential, matches))
     sys.exit(2)
 
+
+# Attach and Detach
 
 def attach(target_sid: str) -> tuple:
     """
@@ -530,15 +589,26 @@ def detach() -> str | None:
     if not sid:
         return None
 
+    # Keep refresh from reattaching a window the user detached
+    for token, directory in (
+        (ccsid, BY_CCSID_DIR), (cid, BY_CODEX_SESSION_ID_DIR),
+    ):
+        if token:
+            marker = _detached_marker(directory, token)
+            marker.parent.mkdir(parents=True, exist_ok=True)
+            marker.touch()
+
     sf = session_file(sid)
     if sf.exists():
         d = _parse(sf)
         if ccsid and d.get("claude_session_id") == ccsid:
+            d["last_claude_session_id"] = ccsid
             remaining = [c for c in attached_ccsids(sid) if c != ccsid]
             d["claude_session_id"] = remaining[-1] if remaining else ""
         if oid and d.get("opencode_run_id") == oid:
             d["opencode_run_id"] = ""
         if cid and d.get("codex_session_id") == cid:
+            d["last_codex_session_id"] = cid
             d["codex_session_id"] = ""
         _write(sf, d)
     return sid
@@ -560,6 +630,7 @@ def detach_window(window_id: str, owrap_sid: str, source: str = "claude") -> Non
     if not sf.exists():
         return
     d = _parse(sf)
+    d[f"last_{source}_session_id"] = window_id
     if source == "claude" and d.get("claude_session_id") == window_id:
         remaining = [c for c in attached_ccsids(owrap_sid) if c != window_id]
         d["claude_session_id"] = remaining[-1] if remaining else ""
@@ -567,6 +638,8 @@ def detach_window(window_id: str, owrap_sid: str, source: str = "claude") -> Non
         d["codex_session_id"] = ""
     _write(sf, d)
 
+
+# Session Fields
 
 def update_session_field(session_id: str, key: str, value: str):
     """

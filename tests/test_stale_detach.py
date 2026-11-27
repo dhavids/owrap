@@ -108,3 +108,23 @@ def test_detach_stale_attached_detaches_only_the_stale_window(monkeypatch, tmp_p
     dispatch.detach_stale_attached()
 
     assert detached == [("stale-ccsid", "sid-stale", "claude")]
+
+
+def test_refresh_reattaches_the_session_that_last_held_the_window(
+    monkeypatch, tmp_path,
+):
+    monkeypatch.setattr(resolver, "SESSIONS_DIR", tmp_path)
+    monkeypatch.setattr(resolver, "BY_CCSID_DIR", tmp_path / "_index" / "claude")
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "ccsid1")
+    monkeypatch.delenv("SESSION_ID", raising=False)
+    (tmp_path / "sid1").mkdir()
+    (tmp_path / "sid1" / ".session").write_text(
+        "session_id=sid1\nclaude_session_id=\nlast_claude_session_id=ccsid1\n"
+    )
+
+    sid, _, source = resolver.resolve(mode="refresh")
+
+    assert (sid, source) == ("sid1", "last_window")
+    assert resolver.ccsid_pointer("ccsid1").read_text() == "sid1"
+    fields = resolver._parse(tmp_path / "sid1" / ".session")
+    assert fields["claude_session_id"] == "ccsid1"
