@@ -10,6 +10,8 @@ from datetime import datetime, timezone
 from ..utils.parser.text import extract_useful_lines
 
 MAX_RESULT_CHARS = 100
+# A user prompt is clipped to this; the assistant text around it carries the rest.
+MAX_USER_CHARS = 600
 
 
 def ts_ns(stamp) -> int | None:
@@ -99,7 +101,10 @@ def is_context_update_request(text: str) -> bool:
     """
     True when a prompt asks for a context or record update.
     """
-    command = r"(?:--uallm|--muall|--uall|--ctx|--updr|owrap\s+(?:ctx|updr))\b"
+    command = (
+        r"(?:--mpctx|--mctx|--pctx|--uallm|--muall|--uall|--ctx|--updr"
+        r"|owrap\s+(?:(?:start|done|get|add|wait)\s+)?(?:ctx|pctx|updr|request))\b"
+    )
     return bool(
         re.search(rf"^\s*`?{command}", text, re.IGNORECASE)
         or re.search(
@@ -114,7 +119,8 @@ def is_context_update_command(command: str) -> bool:
     True when a shell command runs an owrap context or record update.
     """
     return bool(re.search(
-        r"(?:^|[/\s])owrap\s+(?:ctx|updr|ctx-worker)\b",
+        r"(?:^|[/\s])owrap\s+(?:(?:start|done|get|add|wait)\s+)?"
+        r"(?:ctx|pctx|updr|request|ctx-worker)\b",
         command,
     ))
 
@@ -149,10 +155,27 @@ def has_recognized_transcript_entries(
     return False
 
 
+def user_prompt_line(prompt: str) -> str:
+    """
+    One `[User]` excerpt line for a prompt, clipped to `MAX_USER_CHARS`;
+    "" for harness-injected text (commands, reminders, compaction notes).
+    """
+    prompt = prompt.strip()
+    if not prompt or prompt.startswith("<"):
+        return ""
+    if prompt.startswith("This session is being continued"):
+        return ""
+    flat = " ".join(prompt.split())
+    if len(flat) > MAX_USER_CHARS:
+        flat = flat[:MAX_USER_CHARS] + " …"
+    return f"[User] {flat}"
+
+
 def extract_excerpt_lines(lines: list, cursor_ns: int) -> list:
     """
-    Return assistant prose, Bash commands, file paths and the useful part
-    of their results from transcript lines after `cursor_ns`.
+    Return the user's clipped prompts, assistant prose, Bash commands,
+    file paths and the useful part of their results from transcript
+    lines after `cursor_ns`.
     """
     texts = []
     pending = {}
@@ -178,6 +201,10 @@ def extract_excerpt_lines(lines: list, cursor_ns: int) -> list:
         entry_ts = ts_ns(entry.get("timestamp"))
         if entry_ts is None or entry_ts <= cursor_ns:
             continue
+        if entry_type == "user" and prompt.strip() and not skip_update_turn:
+            user_line = user_prompt_line(prompt)
+            if user_line:
+                texts.append(user_line)
         if entry_type == "assistant":
             for block in content:
                 if not isinstance(block, dict):

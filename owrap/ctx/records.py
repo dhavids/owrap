@@ -6,14 +6,18 @@ import re
 import time
 from pathlib import Path
 
+from .context import set_key_locations, split_key_locations
 from .origin import branch_origin, strip_tag, tag_entries
 from ..utils.constants import REPOSITORY_HEADINGS
 from ..utils.io.filelock import file_lock
-from ..utils.memory.records import touch_record_last_updated
+from ..utils.memory.records import (
+    repository_checkouts, resolve_memory_target, touch_record_last_updated,
+)
 from ..utils.parser.sections import (
     extract_section, merge_log_entries, replace_section, split_top_sections,
 )
-from ..utils.paths import context_lock_path, get_workspace_path
+from ..utils.paths import _read_config, context_lock_path, get_workspace_path
+from ..utils.session.resolver import _parse, session_file
 
 
 def validate_output(
@@ -175,24 +179,48 @@ def merge_context(context_block, real_context_path, owrap_sid):
             real_context_path.read_text() if real_context_path.exists() else ""
         )
 
-        for heading in ("## Focus", "## Read Now", "## Environment"):
+        for heading in ("## Focus", "## Environment"):
             new_text = extract_section(context_block, heading)
             if new_text:
                 real_text = replace_section(real_text, heading, new_text)
 
-        for heading, cap, keep_fn in (
-            ("## Key Locations", 5, key_location_still_exists),
-            ("## Decisions", 7, None),
-            ("## How To", 3, None),
-        ):
+        real_text = merge_key_locations(
+            context_block, real_text, path_roots(owrap_sid),
+        )
+
+        for heading, cap in (("## Decisions", 7), ("## How To", 3)):
             new_lines = entry_lines(context_block, heading)
-            if new_lines or keep_fn is not None:
+            if new_lines:
                 real_text = merge_log_entries(
                     real_text, heading, new_lines, cap=cap,
-                    prepend=False, key_fn=bullet_key, keep_fn=keep_fn,
+                    prepend=False, key_fn=bullet_key,
                 )
 
         real_context_path.write_text(real_text)
+
+
+def merge_key_locations(context_block, text, roots=()):
+    """
+    Merge the model's Key Locations into `text`. A new Read Now list, or
+    a new Focus without one, moves the dropped Read Now entries to Note.
+    """
+    new_read, new_note = split_key_locations(context_block)
+    old_read, old_note = split_key_locations(text)
+    replaced = new_read or extract_section(context_block, "## Focus")
+    read = new_read[:3] if replaced else old_read
+
+    # Merge Note, leaving out paths already listed in Read Now
+    seen = {bullet_key(line) for line in read}
+    note = []
+    for line in old_note + old_read + new_note:
+        key = bullet_key(line)
+        if key in seen:
+            continue
+        if line not in new_note and not key_location_still_exists(line, roots):
+            continue
+        seen.add(key)
+        note.append(line)
+    return set_key_locations(text, read, note[-5:])
 
 
 def entry_lines(block, heading):
@@ -216,7 +244,26 @@ def bullet_key(line: str) -> str:
     return stripped.split(" — ")[0].strip().strip("`")
 
 
-def key_location_still_exists(line: str) -> bool:
+def path_roots(owrap_sid: str) -> list:
+    """
+    Return the directories a session's relative paths may start from: the
+    workspace and its repository checkouts.
+    """
+    workspace = get_workspace_path()
+    roots = [Path(workspace)] if workspace else []
+    session = _parse(session_file(owrap_sid))
+    try:
+        target = resolve_memory_target(session, allow_missing=True)
+        roots += repository_checkouts(
+            target.repository_ids,
+            session.get("workspace") or _read_config().get("default_workspace", ""),
+        )
+    except (OSError, ValueError):
+        pass
+    return roots
+
+
+def key_location_still_exists(line: str, roots=()) -> bool:
     """
     False only when a Key Locations bullet's leading path looks like a
     real repo path and no longer exists on disk. A token with no file
@@ -228,7 +275,6 @@ def key_location_still_exists(line: str) -> bool:
     path_str = stripped.split(" ", 1)[0].strip("`") if stripped else ""
     if not path_str or "." not in path_str:
         return True
-    workspace = get_workspace_path()
-    if not workspace:
+    if not roots:
         return True
-    return (Path(workspace) / path_str).exists()
+    return any((root / path_str).exists() for root in roots)

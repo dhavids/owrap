@@ -286,14 +286,14 @@ class Task(Dispatch):
             ctx_injected = True
         msg += " " + ANTI_SUMMARY_SUFFIX
         exec_prompt = f"--executor {msg}"
-        cmd = ["opencode", "run", "--thinking", "--dir", str(get_workspace_path())]
+        cmd = ["opencode", "run", "--thinking"]
         if work.allow_all():
-            cmd.append("--dangerously-skip-permissions")
+            cmd.append("--auto")
         dispatch_model = get_dispatch_model(ctx_cfg, override=model, default_to_fast=True)
         if dispatch_model:
             cmd.extend(["-m", dispatch_model])
         if url:
-            cmd.extend(["--attach", url])
+            cmd.extend(["--server", url])
         if not url:
             fallback_file = FALLBACK_TASK
             fallback_file.write_text(f"## Do\n\n{exec_prompt}\n")
@@ -462,13 +462,13 @@ class Task(Dispatch):
         else:
             task_kind = "task"
 
-        cmd = ["opencode", "run", "--thinking", "--dir", str(get_workspace_path())]
+        cmd = ["opencode", "run", "--thinking"]
         if work.allow_all():
-            cmd.append("--dangerously-skip-permissions")
+            cmd.append("--auto")
         task_model = get_dispatch_model(ctx_cfg, override=model, default_to_fast=False)
         if task_model:
             cmd.extend(["-m", task_model])
-        cmd.extend(["--attach", url])
+        cmd.extend(["--server", url])
         cmd.extend([
             "--", shlex.quote(f"--executor --task {task_file} {ANTI_SUMMARY_SUFFIX}"),
         ])
@@ -602,7 +602,7 @@ class Task(Dispatch):
 
         cmd = ["opencode", "run", "--thinking"]
         if work.allow_all():
-            cmd.append("--dangerously-skip-permissions")
+            cmd.append("--auto")
         fb_model = get_dispatch_model(ctx_cfg, override=model, default_to_fast=False)
         if fb_model:
             cmd.extend(["-m", fb_model])

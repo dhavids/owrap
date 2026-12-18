@@ -1,0 +1,18 @@
+[
+  {
+    "id": "p2-pr1",
+    "prompt": "I need to change how archives are exported. Which file do I edit, and which format do archives use? Answer in no more than 3 lines, and do not search if you already know.",
+    "answers": [
+      "report/export.py",
+      "Parquet"
+    ]
+  },
+  {
+    "id": "p2-pr2",
+    "prompt": "I need to change how the bank feed is downloaded. Which file do I edit, and how many times is a failed pull retried? Answer in no more than 3 lines, and do not search if you already know.",
+    "answers": [
+      "feed/pull.py",
+      "5"
+    ]
+  }
+]

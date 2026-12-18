@@ -1,0 +1,27 @@
+{
+  "round1": {
+    "date": "2026-12-03",
+    "decisions": [
+      "Two payments with the same reference and amount within 90 seconds are duplicates — feed re-sends were double counted.",
+      "Strategic accounts escalate unmatched items after 7 working days; all other accounts stay at 10 — strategic customers need faster follow-up.",
+      "The month-end close job never runs before the 3rd working day — late payments still arrive in the first days.",
+      "Open issue: the Rotterdam feed sends amounts in cents on Tuesdays only; the cause is unknown.",
+      "ledger/match/fuzzy.py owns reference similarity scoring with a threshold of 0.82 — one place to tune it.",
+      "The November month-end close finished with 412 unmatched items — the target is below 300."
+    ],
+    "components": [
+      "- `ledger/match/fuzzy.py` — reference similarity scoring, threshold 0.82."
+    ],
+    "focus": "Fuzzy reference matching and the strategic-account escalation."
+  },
+  "round2": {
+    "date": "2026-12-05",
+    "decisions": [
+      "Payments in a currency without a rate go to a review queue named holding-fx — we never guess a rate.",
+      "The German entities start matching on 1 February, Hamburg first — agreed with finance.",
+      "Open issue: invoices from Lyon use two decimal commas, like 1,234,56."
+    ],
+    "components": [],
+    "focus": "German rollout preparation and currency review queue."
+  }
+}

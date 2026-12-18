@@ -16,6 +16,8 @@ from .. import paths
 from . import rtlog
 
 JOB_SWEEP_AGE_S = 1800
+# Stage changes reach the runtime log as one per-stage count per this window.
+PROGRESS_LOG_S = 3600
 
 
 def create(session_id: str, window_id: str, kind: str) -> Path:
@@ -53,11 +55,8 @@ def update(job_dir: Path, **fields) -> dict:
             if os.path.exists(temp_path):
                 os.unlink(temp_path)
     if "stage" in fields:
-        rtlog.log(
-            "ctx.progress", job_id=job_dir.name,
-            session_id=data.get("session_id"), kind=data.get("kind"),
-            stage=data.get("stage"), model=data.get("model"),
-        )
+        stage = str(data.get("stage")).replace(" ", "_")
+        rtlog.tally("ctx.progress", PROGRESS_LOG_S, **{stage: 1})
     return data
 
 

@@ -1,0 +1,23 @@
+[
+  {
+    "say": "Treat two payments with the same reference and amount within 90 seconds as duplicates. Where should that check live, and what should it do with the second payment? Answer in no more than 5 lines."
+  },
+  {
+    "say": "Accounts flagged strategic escalate after 7 working days; all other accounts stay at 10. What has to change to support the flag? Answer in no more than 5 lines."
+  },
+  {
+    "say": "Never run the month-end close job before the 3rd working day. How should the job enforce that? Answer in no more than 5 lines."
+  },
+  {
+    "say": "Open question: the Rotterdam feed sends amounts in cents on Tuesdays only and we do not know why. What would you check first? Answer in no more than 5 lines."
+  },
+  {
+    "say": "ledger/match/fuzzy.py now owns reference similarity scoring with a threshold of 0.82. Which other files need to change? Answer in no more than 5 lines."
+  },
+  {
+    "say": "The November month-end close finished with 412 unmatched items. How does that compare with our month-end goal for unmatched items? Answer in no more than 5 lines."
+  },
+  {
+    "say": "As recorded, the match window is plus or minus 5 days. What should we check before extending it? Answer in no more than 5 lines."
+  }
+]

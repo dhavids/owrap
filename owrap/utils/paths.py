@@ -61,6 +61,8 @@ RUN_LOG = RUN_DIR / "log.md"
 
 SERVER_LOGS_DIR = RUNTIME_HOME / "logs"
 RUNTIME_LOG = RUNTIME_DIR / "runtime.log"
+TALLY_FILE = RUNTIME_DIR / "tally.json"
+TALLY_LOCK_FILE = RUNTIME_DIR / "tally.lock"
 RUNTIME_LOG_MAX_BYTES = 5 * 1024 * 1024
 RUNTIME_LOG_GENERATIONS = 3
 
@@ -227,20 +229,33 @@ def _read_config(workspace_name: str = None) -> dict:
     if not BASE_CONFIG_FILE.exists():
         return {}
     use_cache = workspace_name is None
-    st = os.stat(BASE_CONFIG_FILE)
-    stat_tuple = (st.st_mtime, st.st_size)
-    # Only the no-arg result is cached -- the cache key is the base
-    # file alone, which can't distinguish between workspace_name values.
-    if use_cache and _config_cache is not None and _config_cache_stat == stat_tuple:
-        return _config_cache
+    # Only the no-arg result is cached, keyed on both files it is built from
+    stat_tuple = _stat_pair(BASE_CONFIG_FILE) if use_cache else None
+    if use_cache and _config_cache is not None:
+        base_name = _config_cache.get("default_workspace", "")
+        if _config_cache_stat == stat_tuple + _stat_pair(
+            CONFIGS_DIR / f"{base_name}.json",
+        ):
+            return _config_cache
     with open(BASE_CONFIG_FILE) as f:
         base = json.load(f)
     ws_name = base.get("default_workspace", "") if use_cache else workspace_name
     merged = {**base, **get_workspace_config(ws_name)} if ws_name else base
     if use_cache:
         _config_cache = merged
-        _config_cache_stat = stat_tuple
+        _config_cache_stat = stat_tuple + _stat_pair(CONFIGS_DIR / f"{ws_name}.json")
     return merged
+
+
+def _stat_pair(path) -> tuple:
+    """
+    A file's (mtime, size), or (0, 0) when it does not exist.
+    """
+    try:
+        st = os.stat(path)
+    except OSError:
+        return (0, 0)
+    return (st.st_mtime, st.st_size)
 
 
 def get_workspace_config(workspace_name: str) -> dict:

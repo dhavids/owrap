@@ -76,8 +76,11 @@ def install_shims(root: Path, python_exe: str, home: Path) -> Path:
         )
         if is_development(root):
             dev_home = shlex.quote(str(root / "files" / "state"))
+            dev_tmp = shlex.quote(str(root / "files" / "sandbox" / "tmp"))
             prefix = (
                 f"export OWRAP_HOME={dev_home}\n"
+                f"export TMPDIR={dev_tmp}\n"
+                'mkdir -p "$TMPDIR"\n'
                 "unset SESSION_ID OWRAP_SESSION OWRAP_RESEARCH "
                 "OWRAP_SERVER_URL\n"
             )

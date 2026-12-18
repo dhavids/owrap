@@ -7,7 +7,7 @@ Three entry points share the same `_dispatch` core:
 - `run(input_path)` — background worker spawned by `hook_run` on
   Claude Code's PreCompact hook; always does both Context and Protocol.
 - `run_manual(mode, subproject)` — fire-and-forget dispatch for the
-  planner's `--ctx`/`--updr` commands: validates fast, queues the
+  planner's `--ctx`/`--pctx` commands: validates fast, queues the
   requested half on a detached `ctx` process, returns immediately.
 - `check_all_attached()` — background trigger check from the daemon's
   loop; dispatches both halves for every window with a non-empty diff.
@@ -41,6 +41,7 @@ from ..utils.dispatch.terminal import Terminal
 from ..utils.dispatch.watchdog import strip_boilerplate
 from ..utils.io.atomic import write_atomic
 from ..utils.io.filelock import file_lock
+from ..utils import config_keys
 from ..utils.log import context_jobs, rtlog
 from ..utils.memory.records import (
     is_high_risk_session, register_discovered_repositories,
@@ -58,20 +59,25 @@ from ..utils.session.resolver import (
     session_file,
 )
 
-MAX_EXCERPT_CHARS = 40000
-MAX_CODEX_EXCERPT_CHARS = 40000
+# The values the sizes have by default. The live ones are read from the
+# config on every use (`ctx_limit_chars`, `ctx_start`, `pctx_start`).
+MAX_EXCERPT_CHARS = config_keys.defaults()["ctx_limit_chars"]
+CTX_MIN_CHARS = int(MAX_EXCERPT_CHARS * config_keys.defaults()["ctx_start"])
+PCTX_START_CHARS = int(MAX_EXCERPT_CHARS * config_keys.defaults()["pctx_start"])
 
 # Applies everywhere; a real model call needs both, not either.
 # Seconds since this window's last real attempt.
 CTX_MIN_INTERVAL_S = 300
-# Minimum excerpt size.
-CTX_MIN_CHARS = 5000
 AUTO_CTX_STATE_FILE = RUNTIME_DIR / "auto_ctx_backoff.json"
 AUTO_CTX_FAILS_BEFORE_BACKOFF = 3
 # 15m, 1h, 2h, then back to 15m.
 AUTO_CTX_BACKOFF_SCHEDULE_S = (900, 3600, 7200)
 # Auto-detach a window idle (or transcript-less) this long.
 STALE_WINDOW_DAYS = 7
+# Stale-sweep results reach the runtime log as one summary per this window.
+STALE_SWEEP_LOG_S = 3600
+# Background-check results reach the runtime log as one summary per this window.
+CTX_CHECK_LOG_S = 3600
 
 
 def read_opencode_status_detail() -> dict:
@@ -135,7 +141,7 @@ def _auto_ctx_due(now: float) -> bool:
     """
     Whether the daemon's background ctx check should run at all
     right now, per the base cadence or the current backoff step. A
-    manual `--ctx`/`--updr` dispatch and the PreCompact hook ignore
+    manual `--ctx`/`--pctx` dispatch and the PreCompact hook ignore
     this entirely.
     """
     backoff = _read_auto_ctx_backoff()
@@ -181,6 +187,7 @@ def _ctx_window_recently_attempted(owrap_sid: str, ccsid: str, now: float) -> bo
 
 def _pending_excerpt_len(
     owrap_sid: str, ccsid: str, transcript_lines: list, source: str,
+    mode: str = "ctx",
 ) -> int:
     """
     Cheaply measure how many chars of new, not-yet-summarized content
@@ -190,7 +197,7 @@ def _pending_excerpt_len(
     """
     counters = state.read_window_state(owrap_sid, ccsid)
     attach_ts_ns = last_attach_ts_ns(transcript_lines, owrap_sid)
-    effective_cursor_ns = max(counters.get("transcript_cursor_ns", 0), attach_ts_ns)
+    effective_cursor_ns = max(state.mark_ns(counters, mode), attach_ts_ns)
     extractor = (
         extract_codex_excerpt_lines if source == "codex" else extract_excerpt_lines
     )
@@ -207,7 +214,7 @@ def run(input_path: Path = None) -> int:
     Execute a context-manager worker run from the given hook-payload
     path. Without a `mode`/target override in the payload (the PreCompact
     hook), it does both Context and Protocol; with one (a manual
-    `--ctx`/`--updr` handoff), only the requested half.
+    `--ctx`/`--pctx` handoff), only the requested half.
     """
     if input_path is None:
         print("ctx-worker: --input required", file=sys.stderr)
@@ -254,7 +261,7 @@ def run(input_path: Path = None) -> int:
                 context_jobs.update(job_dir, stage="reading transcript")
             rc = _dispatch_tracked(
                 owrap_sid, ccsid, transcript_path, config,
-                do_context=(mode != "updr"), do_protocol=(mode != "ctx"),
+                do_context=True, do_protocol=(mode != "ctx"),
                 subproject_override=subproject,
                 source=source,
                 cursor_ceiling_ns=cursor_ceiling_ns,
@@ -271,18 +278,14 @@ def run(input_path: Path = None) -> int:
 
 def run_manual(mode: str = None, subproject: str = None) -> None:
     """
-    Fire-and-forget dispatch for the planner's `--ctx`/`--updr`/
-    `--ctxupdr` commands: validates fast, queues the actual dispatch on
-    a detached background process, and returns immediately — a model
-    dispatch can take minutes, and the planner shouldn't block on it.
-    Result shows up later as `ctx_status` in context.md, surfaced
-    automatically in the orientation banner on the next `owrap
-    refresh`/`owrap attach`.
+    Queue a `ctx` or `pctx` update on a detached background process
+    and return the job id at once, since a model dispatch can take
+    minutes. The result shows up later as `ctx_status` in context.md,
+    surfaced in the orientation banner on the next `owrap refresh` or
+    `owrap attach`.
 
-    mode: "ctx" (Update Context only), "updr" (Update Protocol only),
-    or None (both, in one dispatch — cheaper than calling `--ctx` then
-    `--updr` separately, which would read the same unconsumed
-    transcript excerpt twice and dispatch it twice).
+    mode: "ctx" (context.md only) or "pctx" (context.md, project and
+    repository records); None, "updr" and "uall" mean "pctx".
     subproject: optional override for a project session's subproject;
     defaults to the session's target.
     """
@@ -330,7 +333,7 @@ def run_manual(mode: str = None, subproject: str = None) -> None:
         sys.exit(1)
 
     kind = None
-    if mode != "ctx":
+    if mode not in ("ctx",):
         kind = d.get("target_kind")
         if kind == "project":
             target_data = dict(d)
@@ -364,8 +367,8 @@ def run_manual(mode: str = None, subproject: str = None) -> None:
 
     ctx_dir = session_ctx_dir(owrap_sid, ccsid)
     ctx_dir.mkdir(parents=True, exist_ok=True)
-    label = "uall" if mode is None else mode
-    job_dir = context_jobs.create(owrap_sid, ccsid, label)
+    mode = "pctx" if mode in (None, "updr", "uall") else mode
+    job_dir = context_jobs.create(owrap_sid, ccsid, mode)
     payload_path = job_dir / "manual.json"
     payload_path.write_text(json.dumps({
         "session_id": ccsid, "transcript_path": transcript_path,
@@ -393,11 +396,11 @@ def run_manual(mode: str = None, subproject: str = None) -> None:
         log_fd.close()
     if isinstance(process.pid, int):
         context_jobs.update(job_dir, pid=process.pid)
-    label = mode or "ctx+updr"
     print(
-        f"{label} dispatch queued as job {job_dir.name} — check `owrap stat` "
+        f"{mode} dispatch queued as job {job_dir.name} — check `owrap stat` "
         f"or follow {log_path}",
     )
+    return job_dir.name
 
 
 def wait_for_job(job_id: str, timeout: int = None) -> dict:
@@ -419,7 +422,7 @@ def wait_for_job(job_id: str, timeout: int = None) -> dict:
 
 def _dispatch_and_track(
     owrap_sid, ccsid, transcript_path, config, source="claude", is_auto=False,
-    transcript_lines: list = None,
+    transcript_lines: list = None, mode: str = "pctx",
 ):
     """
     Create a job, run `_dispatch_tracked` under it with full
@@ -430,7 +433,7 @@ def _dispatch_and_track(
     transcript_lines, if the caller already read the file, avoids a
     second full read of what can be a very large transcript.
     """
-    job_dir = context_jobs.create(owrap_sid, ccsid, "auto")
+    job_dir = context_jobs.create(owrap_sid, ccsid, f"auto {mode}")
     context_jobs.update(
         job_dir, status="running", started=time.time(), pid=os.getpid(),
         stage="reading transcript",
@@ -443,12 +446,44 @@ def _dispatch_and_track(
                 with file_lock(ctx_dir / "dispatch.lock"):
                     rc = _dispatch_tracked(
                         owrap_sid, ccsid, transcript_path, config,
-                        do_context=True, do_protocol=True, source=source,
-                        job_dir=job_dir, is_auto=is_auto,
+                        do_context=True, do_protocol=(mode == "pctx"),
+                        source=source, job_dir=job_dir, is_auto=is_auto,
                         transcript_lines=transcript_lines,
                     )
     finally:
         context_jobs.finish(job_dir, rc)
+
+
+def _auto_mode(
+    owrap_sid: str, ccsid: str, transcript_lines: list, source: str,
+    at_compaction: bool = False,
+) -> str | None:
+    """
+    Pick the update an auto trigger runs for one window: `pctx` once its
+    own mark is `PCTX_START_CHARS` behind (or `CTX_MIN_CHARS` behind at a
+    compaction), else `ctx` once the ctx mark is `CTX_MIN_CHARS` behind,
+    else None.
+    """
+    pctx_floor = (
+        config_keys.ctx_min_chars() if at_compaction
+        else config_keys.pctx_start_chars()
+    )
+    pending = _pending_excerpt_len(
+        owrap_sid, ccsid, transcript_lines, source, "pctx",
+    )
+    if pending >= pctx_floor:
+        return "pctx"
+    pending = _pending_excerpt_len(
+        owrap_sid, ccsid, transcript_lines, source, "ctx",
+    )
+    return "ctx" if pending >= config_keys.ctx_min_chars() else None
+
+
+def _skip(reason: str, **fields) -> None:
+    """
+    Log why an update was not run.
+    """
+    rtlog.log("ctx.skip", reason=reason, **fields)
 
 
 def _is_high_risk_sid(owrap_sid: str) -> bool:
@@ -469,19 +504,21 @@ def check_all_attached() -> None:
     cooldown, and `_pending_excerpt_len` reaches `CTX_MIN_CHARS`.
 
     Called from the daemon loop; never raises. A window's failure is
-    logged and skipped. Always logs one `ctx.check` summary event.
+    logged and skipped. Tallies the check as `ctx.check`, logging a
+    summary once per `CTX_CHECK_LOG_S`.
     """
     config = _read_config()
     if not config.get("owrap_context_manager_enabled", True):
         return
     now = time.time()
     if not _auto_ctx_due(now):
-        rtlog.log("ctx.check", backoff=True)
+        rtlog.tally("ctx.check", CTX_CHECK_LOG_S, backed_off=1)
         return
     workspace = get_workspace_path()
-    windows = dispatched = cooldown = too_small = 0
+    windows = dispatched = cooldown = too_small = failed = high_risk = 0
     for ccsid, owrap_sid in all_attached_ccsid_pairs():
         if _is_high_risk_sid(owrap_sid):
+            high_risk += 1
             continue
         windows += 1
         try:
@@ -492,22 +529,28 @@ def check_all_attached() -> None:
                 cooldown += 1
                 continue
             transcript_lines = transcript_path.read_text().splitlines()
-            pending = _pending_excerpt_len(owrap_sid, ccsid, transcript_lines, "claude")
-            if pending < CTX_MIN_CHARS:
+            mode = _auto_mode(owrap_sid, ccsid, transcript_lines, "claude")
+            if mode is None:
                 too_small += 1
                 continue
             dispatched += 1
             _dispatch_and_track(
                 owrap_sid, ccsid, str(transcript_path), config, is_auto=True,
-                transcript_lines=transcript_lines,
+                transcript_lines=transcript_lines, mode=mode,
             )
         except Exception as e:
+            failed += 1
+            rtlog.tally(
+                "ctx.check", CTX_CHECK_LOG_S, ok=False,
+                source="claude", window=ccsid, error=str(e)[:300],
+            )
             print(
                 f"ctx-worker: background check failed for ccsid={ccsid}: {e}",
                 file=sys.stderr,
             )
     for cid, owrap_sid in all_attached_codex_session_id_pairs():
         if _is_high_risk_sid(owrap_sid):
+            high_risk += 1
             continue
         windows += 1
         try:
@@ -518,24 +561,30 @@ def check_all_attached() -> None:
                 cooldown += 1
                 continue
             transcript_lines = transcript_path.read_text().splitlines()
-            pending = _pending_excerpt_len(owrap_sid, cid, transcript_lines, "codex")
-            if pending < CTX_MIN_CHARS:
+            mode = _auto_mode(owrap_sid, cid, transcript_lines, "codex")
+            if mode is None:
                 too_small += 1
                 continue
             dispatched += 1
             _dispatch_and_track(
                 owrap_sid, cid, str(transcript_path), config, source="codex",
-                is_auto=True, transcript_lines=transcript_lines,
+                is_auto=True, transcript_lines=transcript_lines, mode=mode,
             )
         except Exception as e:
+            failed += 1
+            rtlog.tally(
+                "ctx.check", CTX_CHECK_LOG_S, ok=False,
+                source="codex", window=cid, error=str(e)[:300],
+            )
             print(
                 f"ctx-worker: background check failed for codex sid={cid}: {e}",
                 file=sys.stderr,
             )
-    rtlog.log(
-        "ctx.check", backoff=False, windows=windows, dispatched=dispatched,
-        cooldown=cooldown, too_small=too_small,
-    )
+    if not failed:
+        rtlog.tally(
+            "ctx.check", CTX_CHECK_LOG_S, windows=windows, dispatched=dispatched,
+            cooldown=cooldown, too_small=too_small, high_risk=high_risk,
+        )
 
 
 def _is_stale_window(transcript_path) -> bool:
@@ -555,14 +604,14 @@ def detach_stale_attached() -> None:
     stale or missing, removing only the pointer. The session itself is
     untouched and re-attaches on the next `owrap refresh`/`attach`.
 
-    Called from the daemon loop; never raises. Logs one
-    `ctx.stale_sweep` summary event.
+    Called from the daemon loop; never raises. Tallies the sweep as
+    `ctx.stale_sweep`, logging a summary once per `STALE_SWEEP_LOG_S`.
     """
     config = _read_config()
     if not config.get("owrap_context_manager_enabled", True):
         return
     workspace = get_workspace_path()
-    windows = detached = 0
+    windows = detached = failed = 0
     for ccsid, owrap_sid in all_attached_ccsid_pairs():
         windows += 1
         try:
@@ -571,6 +620,11 @@ def detach_stale_attached() -> None:
                 detach_window(ccsid, owrap_sid, source="claude")
                 detached += 1
         except Exception as e:
+            failed += 1
+            rtlog.tally(
+                "ctx.stale_sweep", STALE_SWEEP_LOG_S, ok=False,
+                source="claude", window=ccsid, error=str(e)[:300],
+            )
             print(
                 f"ctx-worker: stale sweep failed for ccsid={ccsid}: {e}",
                 file=sys.stderr,
@@ -583,11 +637,19 @@ def detach_stale_attached() -> None:
                 detach_window(cid, owrap_sid, source="codex")
                 detached += 1
         except Exception as e:
+            failed += 1
+            rtlog.tally(
+                "ctx.stale_sweep", STALE_SWEEP_LOG_S, ok=False,
+                source="codex", window=cid, error=str(e)[:300],
+            )
             print(
                 f"ctx-worker: stale sweep failed for codex sid={cid}: {e}",
                 file=sys.stderr,
             )
-    rtlog.log("ctx.stale_sweep", windows=windows, detached=detached)
+    if not failed:
+        rtlog.tally(
+            "ctx.stale_sweep", STALE_SWEEP_LOG_S, windows=windows, detached=detached,
+        )
 
 
 def _dispatch_tracked(
@@ -618,7 +680,18 @@ def _dispatch_tracked(
         )
     except Exception as e:
         state.set_ctx_dispatch_result(owrap_sid, "failed", kind=kind, reason=str(e))
+        rtlog.log(
+            "ctx.update", mode="pctx" if do_protocol else "ctx",
+            trigger="auto" if is_auto else "job", ok=False, window=ccsid,
+            reason=str(e)[:300],
+        )
         raise
+    rtlog.log(
+        "ctx.update", mode="pctx" if do_protocol else "ctx",
+        trigger="auto" if is_auto else "job", ok=(rc == 0), rc=rc,
+        model=model, reason=reason, window=ccsid,
+        job=job_dir.name if job_dir else None,
+    )
     attempted = reason is not None or model is not None
     if attempted and (is_auto or rc == 0):
         _record_auto_ctx_outcome(success=(rc == 0), now=time.time())
@@ -672,12 +745,17 @@ def _dispatch(
     do_protocol = bool(do_protocol and target)
 
     counters = state.read_window_state(owrap_sid, ccsid)
-    cursor_ns = counters.get("transcript_cursor_ns", 0)
+    mode = "pctx" if do_protocol else "ctx"
+    cursor_ns = state.mark_ns(counters, mode)
 
     now = time.time()
     since_last = now - counters.get("last_ctx_attempt_ts", 0)
     if since_last < CTX_MIN_INTERVAL_S:
         print(f"ctx-worker: {CTX_MIN_INTERVAL_S - since_last:.0f}s left", flush=True)
+        _skip(
+            "cooldown", mode=mode, window=ccsid,
+            left_s=round(CTX_MIN_INTERVAL_S - since_last),
+        )
         return 0, None, None
 
     if transcript_lines is None:
@@ -727,6 +805,7 @@ def _dispatch(
 
     if not combined_texts:
         print("ctx-worker: nothing to summarize", flush=True)
+        _skip("nothing_new", mode=mode, window=ccsid)
         # Leave a transcript.txt even when empty -- a missing one means a crash.
         placeholder = "(nothing new since the last update)"
         session_ctx_transcript_path(owrap_sid, ccsid).write_text(placeholder)
@@ -735,23 +814,27 @@ def _dispatch(
         if has_recognized_transcript_entries(
             transcript_lines, effective_cursor_ns, source,
         ):
-            counters["transcript_cursor_ns"] = new_cursor_ns
+            state.advance_marks(counters, mode, new_cursor_ns, by="worker")
             state.write_window_state(owrap_sid, counters, ccsid)
         return 0, None, None
 
     excerpt = "\n\n".join(combined_texts)
 
-    if len(excerpt) < CTX_MIN_CHARS:
-        print(f"ctx-worker: need {CTX_MIN_CHARS - len(excerpt)} more chars", flush=True)
+    floor = config_keys.ctx_min_chars()
+    if len(excerpt) < floor:
+        print(f"ctx-worker: need {floor - len(excerpt)} more chars", flush=True)
+        _skip("too_small", mode=mode, window=ccsid, chars=len(excerpt))
         # Cursor stays put so the next check sees the full accumulated excerpt.
         return 0, None, None
 
-    excerpt_limit = (
-        MAX_CODEX_EXCERPT_CHARS if source == "codex" else MAX_EXCERPT_CHARS
-    )
+    excerpt_limit = config_keys.ctx_limit()
     if len(excerpt) > excerpt_limit:
         dropped = len(excerpt) - excerpt_limit
         print(f"ctx-worker: excerpt truncated, dropped {dropped} chars")
+        rtlog.log(
+            "ctx.truncated", mode=mode, window=ccsid, dropped=dropped,
+            limit=excerpt_limit,
+        )
         excerpt = excerpt[-excerpt_limit:]
 
     # Keep each model attempt isolated from other windows and jobs.
@@ -769,6 +852,9 @@ def _dispatch(
         context_jobs.update(job_dir, stage="building task")
 
     real_context_path = context_path(owrap_sid)
+    (ctx_dir / "context.md").write_text(
+        real_context_path.read_text() if real_context_path.exists() else "",
+    )
     projects_path = target.project_path if do_protocol else None
 
     # Model gets transcript only; our code merges its report deterministically.
@@ -792,7 +878,7 @@ def _dispatch(
         for repo_id in repository_paths:
             blocks += CTX_REPOSITORY_BLOCK.format(repo_id=repo_id)
     if not blocks:
-        counters["transcript_cursor_ns"] = new_cursor_ns
+        state.advance_marks(counters, mode, new_cursor_ns, by="worker")
         state.write_window_state(owrap_sid, counters, ccsid)
         if touched_entries:
             state.clear_touched_entries(owrap_sid, ccsid)
@@ -868,6 +954,7 @@ def _dispatch(
         # No attempt produced usable output — down, whatever the rc.
         reason = _classify_opencode_failure(attempt_metas)
         _write_opencode_status("down", reason)
+        rtlog.log("ctx.merge", mode=mode, ok=False, window=ccsid, reason=reason)
         print(
             "ctx-worker: all model attempts failed validation — "
             "leaving excerpt queued for the next dispatch",
@@ -885,10 +972,13 @@ def _dispatch(
         repository_paths, owrap_sid, project_snapshot, event_ns,
         repository_snapshots, project_section,
     )
+    rtlog.log(
+        "ctx.merge", mode=mode, ok=True, window=ccsid, chars=len(output_text),
+    )
     # Stamp only on success -- a failed attempt should retry as soon as
     # the next sweep tick, not wait out the same interval as a success.
     counters["last_ctx_attempt_ts"] = now
-    counters["transcript_cursor_ns"] = new_cursor_ns
+    state.advance_marks(counters, mode, new_cursor_ns, by="worker")
     state.write_window_state(owrap_sid, counters, ccsid)
     if touched_entries:
         state.clear_touched_entries(owrap_sid, ccsid)
@@ -900,8 +990,9 @@ def _idle_timeout_factor(excerpt_len: int) -> float:
     Scale the idle timeout with excerpt size: 1x at CTX_MIN_CHARS up to
     3x at MAX_EXCERPT_CHARS, sqrt-ramped and clamped.
     """
-    span = MAX_EXCERPT_CHARS - CTX_MIN_CHARS
-    ratio = max(0.0, min(1.0, (excerpt_len - CTX_MIN_CHARS) / span))
+    floor = config_keys.ctx_min_chars()
+    span = max(1, config_keys.ctx_limit() - floor)
+    ratio = max(0.0, min(1.0, (excerpt_len - floor) / span))
     return 1 + 2 * math.sqrt(ratio)
 
 
@@ -919,7 +1010,7 @@ def _run_dispatch_attempt(
     output_path.unlink(missing_ok=True)
 
     # pty below lets OpenCode auto-resolve/reject permissions on its own.
-    cmd = ["opencode", "run", "--dir", str(ctx_dir)]
+    cmd = ["opencode", "run"]
     if model:
         cmd.extend(["-m", model])
     cmd.extend([
@@ -1022,25 +1113,34 @@ def hook_run() -> None:
     if not owrap_sid:
         return
     if _is_high_risk_sid(owrap_sid):
+        _skip("high_risk", trigger="hook", window=ccsid)
         return
 
     # Same floor as every other caller -- skip outright rather than
     # spawn a subprocess _dispatch would immediately reject anyway.
     now = time.time()
     if _ctx_window_recently_attempted(owrap_sid, ccsid, now):
+        _skip("cooldown", trigger="hook", window=ccsid)
         return
     # The cooldown stamps on success, so a job still running isn't seen.
     if context_jobs.window_busy(owrap_sid, ccsid):
+        _skip("busy", trigger="hook", window=ccsid)
         return
     if not transcript_path or not Path(transcript_path).exists():
+        _skip("no_transcript", trigger="hook", window=ccsid)
         return
     transcript_lines = Path(transcript_path).read_text().splitlines()
-    if _pending_excerpt_len(owrap_sid, ccsid, transcript_lines, source) < CTX_MIN_CHARS:
+    mode = _auto_mode(
+        owrap_sid, ccsid, transcript_lines, source, at_compaction=True,
+    )
+    if mode is None:
+        _skip("too_small", trigger="hook", window=ccsid)
         return
+    hook_data["mode"] = mode
 
     ctx_dir = session_ctx_dir(owrap_sid, ccsid)
     ctx_dir.mkdir(parents=True, exist_ok=True)
-    job_dir = context_jobs.create(owrap_sid, ccsid, "ctx+updr")
+    job_dir = context_jobs.create(owrap_sid, ccsid, mode)
     hook_data["job_dir"] = str(job_dir)
     hook_data["cursor_ceiling_ns"] = latest_event_ns(transcript_lines)
     input_path = job_dir / "hook.json"

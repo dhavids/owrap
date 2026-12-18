@@ -1,3 +1,4 @@
+import faulthandler
 import json
 import os
 import signal
@@ -13,9 +14,12 @@ from ...utils.session.resolver import _parse as _parse_session, session_files
 from ...utils.dispatch.pool import (
     _active_load, _read_pool, ensure_min_servers, get_pool, shutdown_idle,
 )
+from ...utils.checkout import is_development
+from ...utils.dispatch.auth import export_password
 from ...utils.io.atomic import write_atomic
 from ...utils.io.filelock import file_lock
 from ...utils.log import rtlog
+from ...utils.sandbox import enter_dev_sandbox
 from ...utils.paths import (
     DAEMON_LOCK_FILE, DAEMON_PID_FILE, DAEMON_STATE_FILE, DOCS_DIR, OWRAP_ROOT,
     POOL_FILE, RECENTLY_DONE_DIR, RUNNING_DIR, SERVERS_DIR, SERVER_LOGS_DIR,
@@ -23,6 +27,7 @@ from ...utils.paths import (
 )
 
 DAEMON_REGISTRY_FILE = DAEMON_PID_FILE.with_name("daemons.json")
+WORKER_RUNS_FILE = DAEMON_PID_FILE.with_name("worker_runs.json")
 
 
 def _kill_pid(pid: int, signum: int = 15) -> bool:
@@ -59,9 +64,54 @@ def _read_registry() -> dict:
         return {}
 
 
+def _read_worker_runs() -> dict:
+    """
+    Each worker's last start time, as saved by the previous daemon.
+    """
+    try:
+        return json.loads(WORKER_RUNS_FILE.read_text())
+    except (OSError, ValueError):
+        return {}
+
+
 def _write_registry(data: dict) -> None:
     DAEMON_REGISTRY_FILE.parent.mkdir(parents=True, exist_ok=True)
     write_atomic(DAEMON_REGISTRY_FILE, json.dumps(data))
+
+
+def _live_registry(registry: dict) -> dict:
+    """
+    The registry entries whose process is still alive, logging a
+    `daemon.died` event for each one that exited without unregistering.
+    """
+    live = {}
+    for p, ts in registry.items():
+        if is_alive(int(p)):
+            live[p] = ts
+        else:
+            rtlog.log("daemon.died", **_death_details(int(p), ts))
+    return live
+
+
+def _death_details(pid: int, started: float) -> dict:
+    """
+    What is known of a daemon found dead without a clean exit: how long it
+    lived up to its last tick, how long ago that was, and the workers it
+    was running then. Without a tick record, only the time since it started.
+    """
+    now = time.time()
+    try:
+        tick = json.loads(DAEMON_STATE_FILE.read_text())
+    except (OSError, ValueError):
+        tick = {}
+    if tick.get("pid") != pid or "tick_ts" not in tick:
+        return {"dead_pid": pid, "lived_s": round(now - started), "tick": False}
+    return {
+        "dead_pid": pid, "lived_s": round(tick["tick_ts"] - started),
+        "gone_for_s": round(now - tick["tick_ts"]),
+        "running": tick.get("running", []), "ppid": tick.get("ppid"),
+        "tick": True,
+    }
 
 
 def _register_daemon(pid: int) -> None:
@@ -71,7 +121,7 @@ def _register_daemon(pid: int) -> None:
     independent of (and more reliable than) the single-slot pid file.
     """
     with file_lock(DAEMON_LOCK_FILE):
-        registry = {p: ts for p, ts in _read_registry().items() if is_alive(int(p))}
+        registry = _live_registry(_read_registry())
         registry[str(pid)] = time.time()
         _write_registry(registry)
 
@@ -90,14 +140,8 @@ def _registered_daemon_pids(exclude_pid: int = None) -> list:
     """
     with file_lock(DAEMON_LOCK_FILE):
         registry = _read_registry()
-        pruned, alive = {}, []
-        for p, ts in registry.items():
-            pid = int(p)
-            if not is_alive(pid):
-                continue
-            pruned[p] = ts
-            if pid != exclude_pid:
-                alive.append(pid)
+        pruned = _live_registry(registry)
+        alive = [int(p) for p in pruned if int(p) != exclude_pid]
         if pruned != registry:
             _write_registry(pruned)
         return alive
@@ -124,6 +168,7 @@ def main():
     """
     Entry point for the owrap daemon process.
     """
+    export_password()
     Daemon().run()
 
 
@@ -188,6 +233,7 @@ class Daemon(Run):
     }
 
     TWO_HOURS = 2 * 3600
+    DEV_LIFETIME_S = 300
 
     # (name, enabled key, interval key, default interval_s, check method) tuples.
     WORKERS = (
@@ -225,6 +271,23 @@ class Daemon(Run):
                 return
             write_atomic(DAEMON_PID_FILE, str(my_pid))
         _register_daemon(my_pid)
+        rtlog.flush_tallies()
+        # A signal must unwind through the finally block so the exit is logged
+        exit_info = {"reason": "terminated"}
+
+        def on_signal(signum, frame):
+            exit_info["reason"] = f"signal {signal.Signals(signum).name}"
+            rtlog.log(
+                "daemon.signal", pid=my_pid, signal=signal.Signals(signum).name,
+                ppid=os.getppid(),
+            )
+            sys.exit(0)
+
+        for signum in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT, signal.SIGQUIT):
+            signal.signal(signum, on_signal)
+        # A hard crash (segfault, abort) leaves its traceback here
+        fault_file = open(DAEMON_PID_FILE.with_name("daemon.fault"), "a")
+        faulthandler.enable(file=fault_file)
 
         daemon_start_file = DAEMON_STATE_FILE.with_name("daemon.start")
         try:
@@ -239,7 +302,14 @@ class Daemon(Run):
             "daemon.start", pid=my_pid, interval_s=daemon_interval_s,
             idle_shutdown_s=idle_shutdown_s,
         )
-        last_run = {name: 0.0 for name, *_ in self.WORKERS}
+        saved = _read_worker_runs()
+        last_run = {
+            name: min(float(saved.get(name, 0.0)), time.time())
+            for name, *_ in self.WORKERS
+        }
+        development = is_development(OWRAP_ROOT)
+        lifetime_s = float(config.get("daemon_lifetime_s", self.DEV_LIFETIME_S))
+        started = time.time()
         threads = {}
         idle_since = None
         prev_idle = None
@@ -247,7 +317,12 @@ class Daemon(Run):
             while True:
                 # Re-confirm ownership every tick -- a loser of the startup race exits.
                 if Daemon._read_pid() != my_pid:
+                    exit_info["reason"] = "superseded"
                     rtlog.log("daemon.exit", pid=my_pid, reason="superseded")
+                    return
+                if development and time.time() - started >= lifetime_s:
+                    exit_info["reason"] = "expired"
+                    rtlog.log("daemon.expired", pid=my_pid)
                     return
                 try:
                     tick_config = _read_config()
@@ -256,15 +331,27 @@ class Daemon(Run):
                         tick_config, idle_shutdown_s, idle_since, prev_idle,
                     )
                     write_atomic(
-                        DAEMON_STATE_FILE, json.dumps({"idle_since": idle_since}),
+                        DAEMON_STATE_FILE, json.dumps({
+                            "idle_since": idle_since, "pid": my_pid,
+                            "tick_ts": time.time(), "ppid": os.getppid(),
+                            "running": [
+                                name for name, thread in threads.items()
+                                if thread.is_alive()
+                            ],
+                        }),
                     )
-                except Exception:
-                    pass
+                except Exception as e:
+                    rtlog.log("daemon.tick_failed", pid=my_pid, error=str(e)[:300])
                 time.sleep(daemon_interval_s)
+        except BaseException as exc:
+            if not isinstance(exc, SystemExit):
+                exit_info["reason"] = f"error {type(exc).__name__}: {str(exc)[:200]}"
+            raise
         finally:
+            rtlog.flush_tallies()
             _unregister_daemon(my_pid)
             if Daemon._read_pid() == my_pid:
-                rtlog.log("daemon.exit", pid=my_pid, reason="terminated")
+                rtlog.log("daemon.exit", pid=my_pid, reason=exit_info["reason"])
                 DAEMON_PID_FILE.unlink(missing_ok=True)
                 DAEMON_STATE_FILE.unlink(missing_ok=True)
                 daemon_start_file.unlink(missing_ok=True)
@@ -388,23 +475,38 @@ class Daemon(Run):
             DAEMON_PID_FILE.unlink(missing_ok=True)
             return True
 
+    def _run_worker(self, name: str, check_name: str) -> None:
+        """
+        Run one worker check, logging any exception it raises.
+        """
+        try:
+            getattr(self, check_name)()
+        except Exception as e:
+            rtlog.log("daemon.worker_failed", worker=name, error=str(e)[:300])
+
     def _run_due_workers(self, config: dict, last_run: dict, threads: dict) -> None:
         """
         Start each registered worker whose interval has elapsed and
         isn't already running, in its own background thread.
         """
         now = time.time()
+        development = is_development(OWRAP_ROOT)
         for name, enabled_key, interval_key, default_interval, check_name in (
             self.WORKERS
         ):
+            # Development daemons never dispatch context updates
+            if development and name == "ctx":
+                continue
             if not config.get(enabled_key, True):
                 continue
             interval_s = float(config.get(interval_key, default_interval))
             running = name in threads and threads[name].is_alive()
             if now - last_run[name] >= interval_s and not running:
                 last_run[name] = now
-                check = getattr(self, check_name)
-                threads[name] = threading.Thread(target=check, daemon=True)
+                write_atomic(WORKER_RUNS_FILE, json.dumps(last_run))
+                threads[name] = threading.Thread(
+                    target=self._run_worker, args=(name, check_name), daemon=True,
+                )
                 threads[name].start()
 
     def _tick_pool(
@@ -653,4 +755,5 @@ class Daemon(Run):
 
 
 if __name__ == "__main__":
+    enter_dev_sandbox("owrap.kind.run.daemon")
     main()

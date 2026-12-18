@@ -29,5 +29,12 @@
     "expected_duration_read": 4,
     "expected_duration_task": 6,
     "expected_duration_exec": 30,
-    "max_requests_per_server": 10
+    "max_requests_per_server": 10,
+    "ctx_limit_chars": 100000,
+    "ctx_start": 0.2,
+    "pctx_start": 0.6,
+    "decision_limit": 50,
+    "decision_notice": 0.7,
+    "decision_escalate": 0.8,
+    "decision_target": 0.5
 }

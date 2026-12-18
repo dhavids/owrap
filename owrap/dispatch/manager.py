@@ -670,7 +670,7 @@ class Manager:
                         f"Return only the compressed content:\n\n{snapshot}"
                     )
                     cmd = (
-                        f"opencode run --attach {least_busy_url} -- "
+                        f"opencode run --server {least_busy_url} -- "
                         f"{shlex.quote(prompt)}"
                     )
                     result = Terminal(verbose=False).run(

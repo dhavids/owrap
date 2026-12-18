@@ -1,0 +1,11 @@
+[
+  {
+    "say": "Payments in a currency we hold no rate for go to a review queue named holding-fx, so we never guess a rate. Where should that queue be created? Answer in no more than 5 lines."
+  },
+  {
+    "say": "The German entities start matching on 1 February, with Hamburg first. What do we need in place before then? Answer in no more than 5 lines."
+  },
+  {
+    "say": "Open question: invoices from Lyon use two decimal commas, like 1,234,56. How should we parse them? Answer in no more than 5 lines."
+  }
+]

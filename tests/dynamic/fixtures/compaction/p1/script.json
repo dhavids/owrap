@@ -1,0 +1,23 @@
+[
+  {
+    "say": "Gauge firmware 4.2 reports timestamps in 12-hour format. We will work around it by parsing them with %I:%M %p for firmware 4.2 only. Which part of the poller does this belong in, and what is the next step? Answer in no more than 5 lines."
+  },
+  {
+    "say": "Add a rate-of-rise rule: alert if the level rises more than 0.35 m in 10 minutes. Where does it go, and how does it relate to the existing threshold rule? Answer in no more than 5 lines."
+  },
+  {
+    "say": "From now on every change to the alert rules needs sign-off from Marisol Okafor before it is deployed. How should we reflect that in the way we work? Answer in no more than 5 lines."
+  },
+  {
+    "say": "Open question: the Fenwick Quay station drops readings between 02:00 and 02:10 every night and we do not know why yet. What would you check first? Answer in no more than 5 lines."
+  },
+  {
+    "say": "As recorded, alerts go out by SMS first and email second. What happens when the gateway does not answer? Answer in no more than 5 lines."
+  },
+  {
+    "say": "The alert path load test passed at 200 readings per second. What should we test next? Answer in no more than 5 lines."
+  },
+  {
+    "say": "The new file notify/escalate.py handles the email fallback when the SMS gateway does not answer. What else needs to change to wire it in? Answer in no more than 5 lines."
+  }
+]

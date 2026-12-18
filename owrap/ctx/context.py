@@ -4,17 +4,20 @@ context.md structure: sections, session header and line caps.
 import re
 from pathlib import Path
 
+from ..utils.parser.sections import extract_section, replace_section
+
 SECTIONS = (
-    "## Focus", "## Read Now", "## Active Plan", "## Key Locations",
-    "## Decisions", "## Environment", "## How To", "## Frequent Files",
-    "## Recent",
+    "## Focus", "## Active Plan", "## Key Locations", "### Read Now",
+    "### Note", "## Decisions", "## Environment", "## How To",
+    "## Frequent Files", "## Recent",
 )
 
 SECTION_LINE_CAPS = {
     "## Focus": 5,
-    "## Read Now": 3,
     "## Active Plan": 3,
     "## Key Locations": 5,
+    "### Read Now": 3,
+    "### Note": 5,
     "## Decisions": 7,
     "## Environment": 3,
     "## How To": 3,
@@ -73,6 +76,35 @@ def sync_header(path: Path, fields: dict, drop: tuple = ()) -> None:
     path.write_text(text)
 
 
+# Key Locations
+
+def split_key_locations(text: str) -> tuple:
+    """
+    Return the `### Read Now` and `### Note` bullet lines under `## Key
+    Locations`. Bullets outside a subsection count as Note.
+    """
+    read, note = [], []
+    group = note
+    for line in extract_section(text, "## Key Locations").splitlines()[1:]:
+        if line.startswith("### "):
+            group = read if line.rstrip() == "### Read Now" else note
+        elif line.startswith("- "):
+            group.append(line)
+    return read, note
+
+
+def set_key_locations(text: str, read: list, note: list) -> str:
+    """
+    Rewrite `## Key Locations` in `text` with the two subsections.
+    """
+    lines = ["## Key Locations"]
+    for heading, entries in (("### Read Now", read), ("### Note", note)):
+        lines += ["", heading]
+        if entries:
+            lines += ["", *entries]
+    return replace_section(text, "## Key Locations", "\n".join(lines))
+
+
 # Section Caps
 
 def cap_sections(path: Path) -> None:
@@ -88,7 +120,7 @@ def cap_sections(path: Path) -> None:
     current_section = None
     section_count = 0
     for line in lines:
-        if line.startswith("## "):
+        if line.startswith("## ") or line.rstrip() in SECTION_LINE_CAPS:
             current_section = line.strip()
             section_count = 0
             new_lines.append(line)

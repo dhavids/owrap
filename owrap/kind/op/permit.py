@@ -22,6 +22,7 @@ class Permit(Op):
     """
 
     kind = "permit"
+    bare_args = True
 
     usage = {
         "set": {

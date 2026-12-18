@@ -1,0 +1,26 @@
+[
+  {
+    "id": "p2-n1",
+    "kind": "decision",
+    "where": "transcript2",
+    "question": "What is the review queue for payments without a rate called?",
+    "answer": "holding-fx",
+    "stale": null
+  },
+  {
+    "id": "p2-n2",
+    "kind": "decision",
+    "where": "transcript2",
+    "question": "Which German entity starts matching first?",
+    "answer": "Hamburg",
+    "stale": null
+  },
+  {
+    "id": "p2-n3",
+    "kind": "open issue",
+    "where": "transcript2",
+    "question": "Whose invoices use two decimal commas?",
+    "answer": "Lyon",
+    "stale": null
+  }
+]

@@ -4,8 +4,10 @@ import time
 from .actions import Actions, dispatch
 from .kind import ACTION_REGISTRY, KIND_ALIASES, KIND_REGISTRY
 from .kind.dispatch import Dispatch
+from .utils.dispatch.auth import export_password
 from .utils.log import rtlog
 from .utils.parser.text import oneline
+from .utils.sandbox import enter_dev_sandbox
 
 GLOBAL_BOOL_FLAGS = ("-a", "--allow-all")
 GLOBAL_VALUE_FLAGS = ("--shell-pid",)
@@ -94,6 +96,10 @@ def main(argv=None):
     rtlog as `cmd.start`/`cmd.end`, except `UNLOGGED_CMDS`.
     """
     raw_argv = sys.argv[1:] if argv is None else argv
+    if raw_argv and raw_argv[0] == "complete":
+        from .utils.complete import candidates
+        print("\n".join(candidates(list(raw_argv[1:]))))
+        return
     argv = _strip_global_flags(raw_argv)
     help_requested = any(token in HELP_FLAGS for token in argv)
     argv = [token for token in argv if token not in HELP_FLAGS]
@@ -113,6 +119,8 @@ def main(argv=None):
 
     kind = KIND_ALIASES.get(argv[0], argv[0])
     cls = KIND_REGISTRY[kind]
+
+    export_password()
 
     # Watchdog tick: revive a daemon that died non-gracefully.
     if kind != "daemon":
@@ -134,6 +142,8 @@ def main(argv=None):
         if issubclass(cls, Dispatch) and getattr(instance, action, None) is None:
             # Unrecognized action on a Dispatch kind is start's own first argument.
             action, args = "start", [action] + args
+        elif getattr(cls, "bare_args", False) and not hasattr(instance, action):
+            action, args = "do", [action] + args
         if help_requested:
             instance._usage(action)
 
@@ -162,4 +172,5 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
+    enter_dev_sandbox("owrap.cli")
     main()

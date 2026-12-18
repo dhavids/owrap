@@ -42,6 +42,7 @@ def print_orientation(
     sep = "─" * 65
     focus = ""
     read_now = []
+    key_notes = []
     plan_steps = []
     env_line = ""
     ctx_status = None
@@ -62,21 +63,17 @@ def print_orientation(
         if context_file.exists():
             text = context_file.read_text()
             match = re.search(
-                r"^## Focus\s*\n(.+?)(?=\n## |\Z)",
+                r"^## Focus[ \t]*$(.*?)(?=^## |\Z)",
                 text, re.DOTALL | re.MULTILINE,
             )
             if match:
                 focus = match.group(1).strip()
+            from ..ctx.context import split_key_locations
+            read, notes = split_key_locations(text)
+            read_now = [line[2:].strip() for line in read[:3]]
+            key_notes = [line[2:].strip() for line in notes[-5:]]
             match = re.search(
-                r"^## Read Now[ \t]*$(.*?)(?=^## |\Z)",
-                text, re.DOTALL | re.MULTILINE,
-            )
-            if match:
-                read_now = re.findall(
-                    r"^- +(.+)$", match.group(1), re.MULTILINE,
-                )[:3]
-            match = re.search(
-                r"^## Active Plan\s*\n(.+?)(?=\n## |\Z)",
+                r"^## Active Plan[ \t]*$(.*?)(?=^## |\Z)",
                 text, re.DOTALL | re.MULTILINE,
             )
             if match:
@@ -85,7 +82,7 @@ def print_orientation(
                     match.group(1), re.MULTILINE,
                 )[:3]
             match = re.search(
-                r"^## Environment\s*\n(.+?)(?=\n## |\Z)",
+                r"^## Environment[ \t]*$(.*?)(?=^## |\Z)",
                 text, re.DOTALL | re.MULTILINE,
             )
             if match:
@@ -127,6 +124,9 @@ def print_orientation(
                 f"  ⚠ last context-manager dispatch: {ctx_status} — "
                 f"run `owrap ctx`/`owrap updr` again if this is stale",
             )
+    stop = _prune_stop(target)
+    if stop:
+        print(f"  ⚠ {stop}")
     print()
     # Planner role
     if runner_enabled:
@@ -196,6 +196,7 @@ def print_orientation(
         note.append(f"memory  {memory_path}")
     if project_path and not target:
         note.append(f"project {project_path}")
+    note.extend(f"file    {entry}" for entry in key_notes)
     if note:
         print("NOTE")
         print("  Open these when the task needs them.")
@@ -227,3 +228,17 @@ def print_orientation(
         for cmd in ("oread", "orun", "oexec", "owrap", "owait"):
             out = re.sub(rf'\b{cmd}\b', f'~/bin/{cmd}', out)
     sys.stdout.write(out)
+
+
+def _prune_stop(target) -> str:
+    """
+    The hard prune-stop text when the target project's Decisions
+    reach the limit, else "".
+    """
+    if not target or not target.project_path:
+        return ""
+    from ..kind.entry.decision import Decision, prune_stop_text
+    try:
+        return prune_stop_text(len(Decision.read(Path(target.project_path))))
+    except Exception:
+        return ""

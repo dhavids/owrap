@@ -3,27 +3,19 @@
 Tests belong to the `dev/owrap` checkout and refuse to import owrap from any
 other checkout.
 
-```bash
-cd /home/humble/marl/dev/owrap
-/home/humble/e-swarm/bin/python3 -m pytest tests/ -m "not runner" -v
-```
+| Tier | Command | Typical time |
+|---|---|---|
+| Fast static | `python3 -m pytest -q -m "not slow"` | 2s |
+| Full static | `python3 -m pytest -q` | 14s |
+| Dynamic | `python3 tests/dynamic/run.py [ids]` | see the plan |
 
-The suite creates a private `OWRAP_HOME` under `files/test-runs`, directs
-per-test state to pytest temporary directories, and uses server ports starting
-at 15096. It clears inherited session identifiers and does not invoke global
-server cleanup, so live owrap sessions and servers remain untouched.
+Run them from `/home/humble/marl/dev/owrap`.
 
-The `runner` marker covers dispatch/server-lifecycle tests (`orun`, `oexec`,
-`owrap f`, `oagent`, daemon, pool, watchdog); they currently hang when run as
-a group (real daemon/server processes not torn down between tests — open
-issue, not permanently routed around) and should stay excluded with
-`-m "not runner"` until fixed.
+Static tests live in `tests/static/`. They use a private `OWRAP_HOME` under
+`files/test-runs`, per-test temporary directories and server ports starting at
+15096. Mark a test `slow` when it waits on real timers or processes. The
+`runner` marker covers server-pool and watchdog tests; add `-m "not runner"` to
+skip them when the runner code has not changed.
 
-For an isolated command smoke test, use the development launcher explicitly:
-
-```bash
-/home/humble/marl/dev/owrap/files/bin/owrap stat
-```
-
-Normal commands under `/home/humble/bin` use the live checkout and are outside
-the test environment.
+[The dynamic test plan](../dynamic/PLAN.md) lists the scenarios that run the
+real program and says which to run after a change.

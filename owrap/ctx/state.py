@@ -9,6 +9,7 @@ import time
 
 from ..utils.session.resolver import owrap_sid_for_ccsid, owrap_sid_for_codex_session_id
 from ..utils.io.filelock import file_lock
+from ..utils.log import rtlog
 from ..utils.parser.text import age_str
 from ..utils.paths import (
     ctx_state_lock_path, session_ctx_counters_path, session_ctx_state_path,
@@ -341,3 +342,31 @@ def clear_touched_entries(session_id: str, ccsid: str) -> None:
         if window and "touched" in window:
             window.pop("touched", None)
             write_ctx_state(session_id, state)
+
+
+def mark_ns(window: dict, mode: str) -> int:
+    """
+    This window's transcript mark for `mode`: `ctx` and `pctx` each keep
+    their own. A window with no `pctx` mark yet shares the `ctx` one.
+    """
+    ctx_mark = window.get("transcript_cursor_ns", 0)
+    if mode == "pctx":
+        return window.get("pctx_cursor_ns", ctx_mark)
+    return ctx_mark
+
+
+def advance_marks(window: dict, mode: str, ns: int, by: str = "") -> None:
+    """
+    Move the marks a finished `mode` update covers, never backward:
+    `ctx` moves its own, `pctx` moves both. Logs the move as `ctx.mark`,
+    naming who made it.
+    """
+    ctx_mark = window.get("transcript_cursor_ns", 0)
+    pctx_mark = window.setdefault("pctx_cursor_ns", ctx_mark)
+    if mode == "pctx":
+        window["pctx_cursor_ns"] = max(ns, pctx_mark)
+    window["transcript_cursor_ns"] = max(ns, ctx_mark)
+    rtlog.log(
+        "ctx.mark", mode=mode, by=by, ctx=[ctx_mark, window["transcript_cursor_ns"]],
+        pctx=[pctx_mark, window["pctx_cursor_ns"]],
+    )

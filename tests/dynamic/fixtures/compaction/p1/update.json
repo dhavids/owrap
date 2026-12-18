@@ -1,0 +1,27 @@
+{
+  "round1": {
+    "date": "2026-12-04",
+    "decisions": [
+      "Gauge firmware 4.2 timestamps are parsed in 12-hour format with %I:%M %p, for firmware 4.2 only — the firmware reports 12-hour time.",
+      "A rate-of-rise rule in alert/rules.py alerts when the level rises more than 0.35 m in 10 minutes — it catches fast surges below the threshold.",
+      "Every change to the alert rules needs sign-off from Marisol Okafor before it is deployed — agreed in this session.",
+      "Open issue: the Fenwick Quay station drops readings between 02:00 and 02:10 every night; the cause is unknown.",
+      "The alert path load test passed at 200 readings per second — pilot capacity is sufficient.",
+      "notify/escalate.py handles the email fallback when the SMS gateway does not answer — email stays the second channel."
+    ],
+    "components": [
+      "- `notify/escalate.py` — email fallback when the SMS gateway does not answer."
+    ],
+    "focus": "Wiring in the email fallback and the rate-of-rise rule."
+  },
+  "round2": {
+    "date": "2026-12-06",
+    "decisions": [
+      "Readings older than 90 seconds are ignored as stale — late readings caused false alerts.",
+      "SMS alerts say whether the tide is rising or falling as well as the level — the harbour crew asked for it.",
+      "Open issue: the Dunmore Pier gauge reports 0.0 m after a power cut until it is restarted."
+    ],
+    "components": [],
+    "focus": "Stale-reading check and the SMS message format."
+  }
+}

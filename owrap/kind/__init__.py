@@ -8,9 +8,12 @@ from .dispatch.exec import Exec
 from .dispatch.fallback import Fallback
 from .dispatch.read import Read
 from .dispatch.task import Task
+from .dispatch.pctx import Pctx
+from .dispatch.request import Request
 from .dispatch.updr import Updr
 from .entry.decision import Decision
 from .entry.todo import Todo
+from .op.config import Config
 from .op.model import Model
 from .op.permit import Permit
 from .op.self import Self
@@ -36,6 +39,8 @@ KIND_REGISTRY = {
     "daemon": Daemon,
     "ctx": Ctx,
     "updr": Updr,
+    "pctx": Pctx,
+    "request": Request,
     "read": Read,
     "exec": Exec,
     "task": Task,
@@ -46,6 +51,7 @@ KIND_REGISTRY = {
     "sync": Sync,
     "update": Update,
     "model": Model,
+    "config": Config,
     "permit": Permit,
     "self": Self,
     "backup": Backup,

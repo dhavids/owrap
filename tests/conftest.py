@@ -33,9 +33,10 @@ base_config.update(
     server_port_base=15096, max_servers=1, min_servers=2,
     default_workspace="pytest",
 )
+workspace_config.pop("research_root", None)
 workspace_config.update(
     workspace=str(TEST_HOME / "workspace"),
-    research_root=str(TEST_HOME / "workspace" / "docs" / "research"),
+    docs_root=str(TEST_HOME / "workspace" / "docs" / "research"),
 )
 (config_dir / "base.json").write_text(json.dumps(base_config))
 (config_dir / "pytest.json").write_text(json.dumps(workspace_config))

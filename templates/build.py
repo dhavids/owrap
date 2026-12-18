@@ -37,6 +37,7 @@ from owrap.ctx.dispatch import (  # noqa: E402
 )
 from owrap.kind import KIND_ALIASES, KIND_REGISTRY  # noqa: E402
 from owrap.kind.dispatch import Dispatch  # noqa: E402
+from owrap.utils.config_keys import CONFIG_ROWS  # noqa: E402
 
 TEMPLATES_DIR = Path(__file__).resolve().parent
 COMMANDS_MD = TEMPLATES_DIR / "self" / "commands.md"
@@ -76,71 +77,6 @@ GRAMMAR_OUTRO = (
 GRAMMAR_COMMANDS = (
     ("project", "get"), ("todo", "get"), ("todo", "add"),
     ("ctx", "start"), ("stat", "do"),
-)
-
-# (key(s), type, description) for every documented config.json entry.
-# A tuple of keys shares one row (e.g. the three kill timeouts); their
-# defaults are pulled from config.json in the same order, joined by "/".
-# `string`-typed keys keep a "—" default -- config.json's value there is
-# an example, not a shipped default worth advertising.
-CONFIG_ROWS = (
-    (("owrap_runner_enabled",), "bool",
-     "Runner on/off switch. When `false`, dispatch tooling (`owrap "
-     "read`/`exec`/`agent`/`task`, or `owrap fallback start`) is "
-     "disabled and planner works directly."),
-    (("owrap_context_manager_enabled",), "bool",
-     "Gates the context-manager pipeline (Update Context/Update "
-     "Protocol dispatch, including PreCompact), independent of the "
-     "runner switch above."),
-    (("permit_bypass_all",), "bool",
-     "When `true`, `owrap p` auto-approves every Bash/Write/Edit call "
-     "with no rule matching. Explicit opt-in only -- never implied by "
-     "the runner switch."),
-    (("runner_allow_all",), "bool",
-     "Always pass `--dangerously-skip-permissions` to opencode "
-     "dispatches."),
-    (("runner_use_oread",), "bool",
-     "Require file reads through `owrap read` (enables Read in "
-     "permission matcher)."),
-    (("context_injection_enabled",), "bool",
-     "Inject session context file into task/msg prompts."),
-    (("default_research",), "string",
-     "Default target for legacy positional `start`."),
-    (("workspace",), "string", "Path to the project root."),
-    (("docs_root",), "string",
-     "Root for projects, repositories, and the user-owned "
-     "`instruction.md`."),
-    (("research_root",), "string", "Legacy alias read during migration."),
-    (("use_multiple_servers",), "bool", "Enable server pool mode."),
-    (("max_servers",), "int", "Maximum concurrent opencode servers."),
-    (("min_servers",), "int",
-     "Minimum live servers the daemon maintains."),
-    (("max_requests_per_server",), "int",
-     "Request quota per server before graceful eviction."),
-    (("idle_shutdown_s",), "float", "Idle seconds before server shutdown."),
-    (("daemon_interval_s",), "float",
-     "Seconds between daemon pool-lifecycle checks."),
-    # Descriptions below are built from code constants
-    (("ctx_check_interval_s",), "float", None),
-    (("stale_detach_check_interval_s",), "float", None),
-    (("runner_model",), "string",
-     "Model for regular runner dispatch (`owrap task start`/`owrap "
-     "exec start`)."),
-    (("context_manager_model",), "string",
-     "Model for context-manager tasks (Update Context/Update Protocol "
-     "dispatch)."),
-    (("context_fallback_model",), "string",
-     "Fallback model when `context_manager_model` isn't set."),
-    (("daemon_default_model",), "string",
-     "Reserved for the daemon; not currently consumed (the daemon is "
-     "pure lifecycle management, no model calls)."),
-    (("msg_kill_s", "task_kill_s", "exec_kill_s"), "int",
-     "No output kill timeouts for msg, task, exec jobs."),
-    (("stall_notify_s",), "int",
-     "Seconds before notification for a stalled job."),
-    (("watchdog_poll_s",), "int", "Watchdog polling interval."),
-    (("expected_duration_*",), "int",
-     "Expected duration thresholds for msg/read/task/exec."),
 )
 
 # Display order and heading for each `usage[action]["group"]` value.

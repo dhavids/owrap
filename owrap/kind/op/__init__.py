@@ -8,5 +8,7 @@ class Op(Modify, Access):
     workspace's config or permission state) with no live session and no
     async dispatch. Binds `Modify`/`Access` for `set`/`get`; each concrete
     kind defines its own `do`, run when the kind is invoked with no action
-    word.
+    word. With `bare_args`, a first word that is not an action goes to `do`.
     """
+
+    bare_args = False

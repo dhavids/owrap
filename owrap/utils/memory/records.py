@@ -212,6 +212,22 @@ def session_repositories(session: dict) -> tuple[str, ...]:
     return tuple(value for value in values if isinstance(value, str))
 
 
+def repository_checkouts(
+    repository_ids: tuple, workspace: str,
+) -> list[Path]:
+    """
+    Return the existing checkout directories of the given repositories.
+    """
+    root = docs_root(workspace)
+    checkouts = []
+    for repo_id in repository_ids:
+        path = root / "repositories" / repo_id / f"{repo_id}.yaml"
+        value = _record(path, "repository", repo_id).get("checkout", "")
+        if isinstance(value, str) and value and Path(value).is_dir():
+            checkouts.append(Path(value))
+    return checkouts
+
+
 def touched_repository_paths(
     target: MemoryTarget, paths: list[str], workspace: str,
 ) -> dict[str, Path]:

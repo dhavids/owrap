@@ -183,18 +183,18 @@ class Read(Dispatch):
         allow_all = work.allow_all()
         cmd = ["opencode", "run"]
         if allow_all:
-            cmd.append("--dangerously-skip-permissions")
+            cmd.append("--auto")
         if ctx_cfg.get("fast_model"):
             cmd.extend(["-m", ctx_cfg["fast_model"]])
         if url:
-            cmd.extend(["--attach", url])
+            cmd.extend(["--server", url])
             cmd.extend(["--", shlex.quote(prompt)])
         else:
             fallback_file = FALLBACK_TASK
             fallback_file.write_text(f"## Do\n\n{prompt}\n")
             cmd = ["opencode", "run"]
             if allow_all:
-                cmd.append("--dangerously-skip-permissions")
+                cmd.append("--auto")
             if ctx_cfg.get("fast_model"):
                 cmd.extend(["-m", ctx_cfg["fast_model"]])
             cmd.extend(["--", "--task", shlex.quote(str(fallback_file))])

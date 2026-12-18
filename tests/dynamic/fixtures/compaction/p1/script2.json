@@ -1,0 +1,11 @@
+[
+  {
+    "say": "Decision: readings older than 90 seconds are ignored as stale, because late readings caused false alerts. Which part of the alert process should check that? Answer in no more than 5 lines."
+  },
+  {
+    "say": "The harbour crew asked that SMS alerts say whether the tide is rising or falling, as well as the level. What changes in the message? Answer in no more than 5 lines."
+  },
+  {
+    "say": "Open question: the Dunmore Pier gauge reports 0.0 m after a power cut until it is restarted. What would you check first? Answer in no more than 5 lines."
+  }
+]

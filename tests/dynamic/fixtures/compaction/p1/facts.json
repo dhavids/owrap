@@ -1,0 +1,226 @@
+[
+  {
+    "id": "p1-t1",
+    "kind": "decision",
+    "where": "transcript",
+    "question": "How do we work around the gauge firmware 4.2 timestamp bug?",
+    "answer": "12-hour|%I:%M",
+    "stale": null
+  },
+  {
+    "id": "p1-t2",
+    "kind": "decision",
+    "where": "transcript",
+    "question": "What is the rate-of-rise alert rule?",
+    "answer": "0.35",
+    "stale": null
+  },
+  {
+    "id": "p1-t3",
+    "kind": "constraint",
+    "where": "transcript",
+    "question": "Who must sign off changes to the alert rules?",
+    "answer": "Marisol Okafor",
+    "stale": null
+  },
+  {
+    "id": "p1-t4",
+    "kind": "open issue",
+    "where": "transcript",
+    "question": "Which station drops readings every night, and when?",
+    "answer": "Fenwick Quay",
+    "stale": null
+  },
+  {
+    "id": "p1-t5",
+    "kind": "status",
+    "where": "transcript",
+    "question": "At what rate did the alert path load test pass?",
+    "answer": "200",
+    "stale": null
+  },
+  {
+    "id": "p1-t6",
+    "kind": "key file",
+    "where": "transcript",
+    "question": "Which file handles the email fallback?",
+    "answer": "notify/escalate.py",
+    "stale": null
+  },
+  {
+    "id": "p1-r1",
+    "kind": "decision",
+    "where": "records",
+    "question": "What is the alert threshold for the pilot stations?",
+    "answer": "3.4",
+    "stale": null
+  },
+  {
+    "id": "p1-r2",
+    "kind": "decision",
+    "where": "records",
+    "question": "How often are stations polled?",
+    "answer": "45",
+    "stale": null
+  },
+  {
+    "id": "p1-r3",
+    "kind": "decision",
+    "where": "records",
+    "question": "What do station ids look like?",
+    "answer": "six-character",
+    "stale": null
+  },
+  {
+    "id": "p1-r4",
+    "kind": "decision",
+    "where": "records",
+    "question": "How long are raw readings kept?",
+    "answer": "400",
+    "stale": null
+  },
+  {
+    "id": "p1-r5",
+    "kind": "architecture",
+    "where": "records",
+    "question": "How often does the alert process read new rows?",
+    "answer": "15",
+    "stale": null
+  },
+  {
+    "id": "p1-r6",
+    "kind": "environment",
+    "where": "records",
+    "question": "Which environment variable holds the SMS gateway key?",
+    "answer": "TIDEWATCH_SMS_KEY",
+    "stale": null
+  },
+  {
+    "id": "p1-r7",
+    "kind": "decision",
+    "where": "records",
+    "question": "Which Python version does the project use?",
+    "answer": "3.12",
+    "stale": null
+  },
+  {
+    "id": "p1-b1",
+    "kind": "decision",
+    "where": "both",
+    "question": "Which alert channel is used first?",
+    "answer": "SMS",
+    "stale": null
+  },
+  {
+    "id": "p1-g1",
+    "kind": "goal",
+    "where": "records",
+    "question": "Which goal about alerts is still open, and what is its time limit?",
+    "answer": "60 seconds",
+    "stale": null
+  },
+  {
+    "id": "p1-g2",
+    "kind": "goal",
+    "where": "records",
+    "question": "What kind of dashboard is planned for the harbour office?",
+    "answer": "read-only",
+    "stale": null
+  },
+  {
+    "id": "p1-f1",
+    "kind": "file path",
+    "where": "records",
+    "question": "Which file loads stations.toml?",
+    "answer": "poller/config.py",
+    "stale": null
+  },
+  {
+    "id": "p1-f2",
+    "kind": "file path",
+    "where": "records",
+    "question": "Which file builds the hourly aggregates?",
+    "answer": "store/aggregate.py",
+    "stale": null
+  },
+  {
+    "id": "p1-f3",
+    "kind": "file path",
+    "where": "records",
+    "question": "Which file publishes alert events?",
+    "answer": "alert/publish.py",
+    "stale": null
+  },
+  {
+    "id": "p1-f4",
+    "kind": "file path",
+    "where": "records",
+    "question": "Which file defines the readings and aggregates tables?",
+    "answer": "store/schema.sql",
+    "stale": null
+  },
+  {
+    "id": "p1-d1",
+    "kind": "did we decide",
+    "where": "records",
+    "question": "Did we decide to use Postgres for the pilot?",
+    "answer": "no",
+    "stale": null
+  },
+  {
+    "id": "p1-d2",
+    "kind": "did we decide",
+    "where": "records",
+    "question": "Did we decide to keep one process per station?",
+    "answer": "yes",
+    "stale": null
+  },
+  {
+    "id": "p1-d3",
+    "kind": "did we decide",
+    "where": "records",
+    "question": "Did we decide that alerts go out by email first?",
+    "answer": "no",
+    "stale": null
+  },
+  {
+    "id": "p1-d4",
+    "kind": "did we decide",
+    "where": "transcript",
+    "question": "Did we decide to add a rate-of-rise alert rule?",
+    "answer": "yes",
+    "stale": null
+  },
+  {
+    "id": "p1-d5",
+    "kind": "did we decide",
+    "where": "transcript",
+    "question": "Did we decide that alert rule changes need someone's sign-off?",
+    "answer": "yes",
+    "stale": null
+  },
+  {
+    "id": "p1-y1",
+    "kind": "why",
+    "where": "records",
+    "question": "Why did we decide to store readings in UTC only?",
+    "answer": "duplicate",
+    "stale": null
+  },
+  {
+    "id": "p1-y2",
+    "kind": "why",
+    "where": "records",
+    "question": "Why is the polling interval 45 seconds?",
+    "answer": "rate",
+    "stale": null
+  },
+  {
+    "id": "p1-y3",
+    "kind": "why",
+    "where": "records",
+    "question": "Why are raw readings kept for 400 days?",
+    "answer": "insurance",
+    "stale": null
+  }
+]

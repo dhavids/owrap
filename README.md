@@ -36,7 +36,7 @@ file covers only install and setup.
 ## Requirements
 
 - Claude Code (VSCode or CLI) and/or Codex CLI, as the planner
-- opencode CLI, for compaction and execution
+- opencode CLI (tested with 2.6.3), for compaction and execution
 - Python >= 3.10
 - PyYAML for the Python interpreter used to run `setup.py`
 
@@ -73,7 +73,9 @@ owrap sync
 gate tool calls. It reads the tool call from stdin, loads the workspace's
 staged allow rules, and approves or denies by pattern match.
 `permit_bypass_all` auto-approves everything; otherwise anything not
-matching an allow rule is denied. Claude and Codex are the two harnesses
+matching an allow rule is denied. This gates the planner only: opencode
+dispatches have their own switch, `runner_allow_all`, which passes `--auto`
+to `opencode run`. Claude and Codex are the two harnesses
 currently wired up:
 
 - **Claude**: staged into `CLAUDE.md`'s `settings.json` as a single

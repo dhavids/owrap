@@ -2,11 +2,12 @@ import json
 from pathlib import Path
 
 from . import Op
+from ...utils.checkout import is_development
 from ...utils.harness import (
     merge_claude_settings, merge_codex_hooks, remove_owrap_hooks,
 )
 from ...utils.memory.names import name_notices
-from ...utils.paths import _read_config, get_workspace_config
+from ...utils.paths import OWRAP_ROOT, _read_config, get_workspace_config
 from ...utils.staging import resolve_flags, resolve_role_files, stage_all
 from ...utils.session.resolver import _parse as _parse_session, resolve as resolve_session
 
@@ -95,6 +96,9 @@ class Sync(Op):
         return workspace_name or None
 
     def _sync_global_read_permission(self, oread: bool) -> None:
+        # Global settings belong to the live checkout
+        if is_development(OWRAP_ROOT):
+            return
         global_settings_path = Path.home() / ".claude" / "settings.json"
         try:
             if global_settings_path.exists() and global_settings_path.stat().st_size > 0:

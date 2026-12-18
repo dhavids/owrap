@@ -1,0 +1,18 @@
+[
+  {
+    "id": "p1-pr1",
+    "prompt": "I need to change how alert events are published. Which file do I edit, and which channel is used first? Answer in no more than 3 lines, and do not search if you already know.",
+    "answers": [
+      "alert/publish.py",
+      "SMS"
+    ]
+  },
+  {
+    "id": "p1-pr2",
+    "prompt": "I need to add a column to the readings table. Which file defines it, and how long are raw readings kept? Answer in no more than 3 lines, and do not search if you already know.",
+    "answers": [
+      "store/schema.sql",
+      "400"
+    ]
+  }
+]

@@ -1,0 +1,26 @@
+[
+  {
+    "id": "p1-n1",
+    "kind": "decision",
+    "where": "transcript2",
+    "question": "After how long is a reading ignored as stale?",
+    "answer": "90",
+    "stale": null
+  },
+  {
+    "id": "p1-n2",
+    "kind": "decision",
+    "where": "transcript2",
+    "question": "What must SMS alerts say besides the level?",
+    "answer": "direction|rising",
+    "stale": null
+  },
+  {
+    "id": "p1-n3",
+    "kind": "open issue",
+    "where": "transcript2",
+    "question": "Which gauge reports 0.0 m after a power cut?",
+    "answer": "Dunmore Pier",
+    "stale": null
+  }
+]

@@ -8,6 +8,7 @@ from pathlib import Path
 from ..utils.session.resolver import (
     _parse, _write, attach, mint_session_id, resolve, session_file,
 )
+from ..ctx.context import set_key_locations, split_key_locations
 from ..utils.io.filelock import file_lock
 from ..utils.checkout import is_development, live_checkout
 from ..utils.memory.records import _record, docs_root, session_repositories
@@ -215,7 +216,16 @@ class SessionWorkflow:
         with file_lock(parent_context.with_suffix(".md.lock")):
             target = parent_context.read_text() if parent_context.is_file() else ""
             merged = target
-            for heading in ("## Key Locations", "## Decisions", "## How To"):
+            read, note = split_key_locations(merged)
+            known = {line for line in read + note}
+            incoming = [
+                line for group in split_key_locations(source) for line in group
+                if line not in known
+            ]
+            preview["entries"]["## Key Locations"] = incoming
+            if incoming:
+                merged = set_key_locations(merged, read, note + incoming)
+            for heading in ("## Decisions", "## How To"):
                 incoming = _context_entries(source, heading)
                 existing = set(_context_entries(merged, heading))
                 additions = [line for line in incoming if line not in existing]

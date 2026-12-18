@@ -95,7 +95,7 @@
         "Edit({{DOCS_ROOT_TILDE}}/memory/**)"
       ],
       "condition": null,
-      "display": {"section": "files", "text": "`{{DOCS_ROOT}}/projects/**`, `{{DOCS_ROOT}}/memory/**` — edit only via `#DO NOW`, `--ctx`, `--updr`"}
+      "display": {"section": "files", "text": "`{{DOCS_ROOT}}/projects/**`, `{{DOCS_ROOT}}/memory/**` — edit only via `#DO NOW`, `--ctx`, `--pctx`"}
     },
     {
       "rules": [

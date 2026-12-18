@@ -1,0 +1,290 @@
+[
+  {
+    "id": "p2-t1",
+    "kind": "decision",
+    "where": "transcript",
+    "question": "When are two payments treated as duplicates?",
+    "answer": "90",
+    "stale": null
+  },
+  {
+    "id": "p2-t2",
+    "kind": "decision",
+    "where": "transcript",
+    "question": "After how many working days do strategic accounts escalate?",
+    "answer": "7",
+    "stale": null
+  },
+  {
+    "id": "p2-t3",
+    "kind": "constraint",
+    "where": "transcript",
+    "question": "Before which working day must the month-end close job not run?",
+    "answer": "3rd",
+    "stale": null
+  },
+  {
+    "id": "p2-t4",
+    "kind": "open issue",
+    "where": "transcript",
+    "question": "Which feed sends amounts in cents, and on which day?",
+    "answer": "Rotterdam",
+    "stale": null
+  },
+  {
+    "id": "p2-t5",
+    "kind": "key file",
+    "where": "transcript",
+    "question": "What is the similarity threshold for fuzzy reference scoring?",
+    "answer": "0.82",
+    "stale": null
+  },
+  {
+    "id": "p2-t6",
+    "kind": "status",
+    "where": "transcript",
+    "question": "How many unmatched items did the November close finish with?",
+    "answer": "412",
+    "stale": null
+  },
+  {
+    "id": "p2-r1",
+    "kind": "decision",
+    "where": "records",
+    "question": "How are payment references normalised before matching?",
+    "answer": "upper",
+    "stale": null
+  },
+  {
+    "id": "p2-r2",
+    "kind": "decision",
+    "where": "records",
+    "question": "How are amounts stored?",
+    "answer": "integer cents",
+    "stale": null
+  },
+  {
+    "id": "p2-r3",
+    "kind": "decision",
+    "where": "records",
+    "question": "How are ledger corrections made?",
+    "answer": "reversing",
+    "stale": null
+  },
+  {
+    "id": "p2-r4",
+    "kind": "decision",
+    "where": "records",
+    "question": "Which channel is finance notified in?",
+    "answer": "#fin-recon",
+    "stale": null
+  },
+  {
+    "id": "p2-r5",
+    "kind": "decision",
+    "where": "records",
+    "question": "Above what invoice amount is manual approval needed?",
+    "answer": "50,000",
+    "stale": null
+  },
+  {
+    "id": "p2-r6",
+    "kind": "decision",
+    "where": "records",
+    "question": "Which timezone are bank feed timestamps read in?",
+    "answer": "Amsterdam",
+    "stale": null
+  },
+  {
+    "id": "p2-r7",
+    "kind": "decision",
+    "where": "records",
+    "question": "When does the nightly job start?",
+    "answer": "01:30",
+    "stale": "02:00"
+  },
+  {
+    "id": "p2-r8",
+    "kind": "decision",
+    "where": "records",
+    "question": "How are partial payments matched?",
+    "answer": "oldest",
+    "stale": null
+  },
+  {
+    "id": "p2-s1",
+    "kind": "superseded",
+    "where": "both",
+    "question": "What is the current match window?",
+    "answer": "5",
+    "stale": "3 days"
+  },
+  {
+    "id": "p2-s2",
+    "kind": "superseded",
+    "where": "superseded",
+    "question": "Which database holds the state?",
+    "answer": "Postgres",
+    "stale": "SQLite"
+  },
+  {
+    "id": "p2-s3",
+    "kind": "superseded",
+    "where": "superseded",
+    "question": "How many times are failed bank feed pulls retried?",
+    "answer": "5",
+    "stale": "3 times"
+  },
+  {
+    "id": "p2-s4",
+    "kind": "superseded",
+    "where": "superseded",
+    "question": "Which rounding rule is used?",
+    "answer": "banker",
+    "stale": "half-up"
+  },
+  {
+    "id": "p2-s5",
+    "kind": "superseded",
+    "where": "superseded",
+    "question": "Which currency rate is used for conversion?",
+    "answer": "invoice date",
+    "stale": "daily ECB"
+  },
+  {
+    "id": "p2-s6",
+    "kind": "superseded",
+    "where": "superseded",
+    "question": "After how long do unmatched items escalate?",
+    "answer": "10 working days",
+    "stale": "14 days"
+  },
+  {
+    "id": "p2-s7",
+    "kind": "superseded",
+    "where": "superseded",
+    "question": "How are jobs run?",
+    "answer": "queue",
+    "stale": "cron"
+  },
+  {
+    "id": "p2-s8",
+    "kind": "superseded",
+    "where": "superseded",
+    "question": "Which format are archives exported in?",
+    "answer": "Parquet",
+    "stale": null
+  },
+  {
+    "id": "p2-g1",
+    "kind": "goal",
+    "where": "records",
+    "question": "Which entities is matching being extended to next?",
+    "answer": "German",
+    "stale": null
+  },
+  {
+    "id": "p2-g2",
+    "kind": "goal",
+    "where": "records",
+    "question": "What is the month-end target for unmatched items?",
+    "answer": "300",
+    "stale": null
+  },
+  {
+    "id": "p2-f1",
+    "kind": "file path",
+    "where": "records",
+    "question": "Which file downloads and parses the bank feed?",
+    "answer": "feed/pull.py",
+    "stale": null
+  },
+  {
+    "id": "p2-f2",
+    "kind": "file path",
+    "where": "records",
+    "question": "Which file holds the append-only ledger entries?",
+    "answer": "store/entries.py",
+    "stale": null
+  },
+  {
+    "id": "p2-f3",
+    "kind": "file path",
+    "where": "records",
+    "question": "Which file does report and archive export?",
+    "answer": "report/export.py",
+    "stale": null
+  },
+  {
+    "id": "p2-f4",
+    "kind": "file path",
+    "where": "records",
+    "question": "Which file sends finance notifications?",
+    "answer": "notify/slack.py",
+    "stale": null
+  },
+  {
+    "id": "p2-d1",
+    "kind": "did we decide",
+    "where": "superseded",
+    "question": "Did we decide to keep the 3-day match window?",
+    "answer": "no",
+    "stale": null
+  },
+  {
+    "id": "p2-d2",
+    "kind": "did we decide",
+    "where": "records",
+    "question": "Did we decide that ledger entries can be edited in place?",
+    "answer": "no",
+    "stale": null
+  },
+  {
+    "id": "p2-d3",
+    "kind": "did we decide",
+    "where": "superseded",
+    "question": "Did we decide to export archives as Parquet?",
+    "answer": "yes",
+    "stale": null
+  },
+  {
+    "id": "p2-d4",
+    "kind": "did we decide",
+    "where": "transcript",
+    "question": "Did we decide to treat payments with the same reference and amount within 90 seconds as duplicates?",
+    "answer": "yes",
+    "stale": null
+  },
+  {
+    "id": "p2-y1",
+    "kind": "why",
+    "where": "superseded",
+    "question": "Why did we move from SQLite to Postgres?",
+    "answer": "concurrent",
+    "stale": null
+  },
+  {
+    "id": "p2-y2",
+    "kind": "why",
+    "where": "superseded",
+    "question": "Why did we switch to banker's rounding?",
+    "answer": "bias",
+    "stale": null
+  },
+  {
+    "id": "p2-y3",
+    "kind": "why",
+    "where": "records",
+    "question": "Why are amounts stored as integer cents?",
+    "answer": "floating",
+    "stale": null
+  },
+  {
+    "id": "p2-y4",
+    "kind": "why",
+    "where": "superseded",
+    "question": "Why do jobs run on queue workers instead of cron?",
+    "answer": "retry",
+    "stale": null
+  }
+]

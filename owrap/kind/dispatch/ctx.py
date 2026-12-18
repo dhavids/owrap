@@ -48,8 +48,10 @@ class Ctx(Dispatch, Wait):
             "examples": ["", "docs"],
         },
         "get": {
-            "usage": "[template [subproject]|hook]",
+            "usage": "[template [subproject]|transcript|hook]",
             "args": [
+                ("transcript", "write transcript.txt (since the ctx mark) "
+                               "next to context.md and print its path"),
                 ("template", "same as `owrap ctx template` -- the manual "
                              "opencode-down fallback instructions"),
                 ("hook", "Harness's PreCompact hook entry point -- "
@@ -106,7 +108,7 @@ class Ctx(Dispatch, Wait):
         real file paths for the manual (opencode-down) fallback --
         the planner edits them directly, then runs `done`.
         """
-        manual.template(subproject)
+        manual.template(subproject, "ctx")
 
     def done(self, error: str = None, force: bool = False) -> None:
         """
@@ -134,6 +136,8 @@ class Ctx(Dispatch, Wait):
         """
         if what == "template":
             self.template(*args)
+        elif what == "transcript":
+            manual.get_transcript("ctx")
         elif what == "hook":
             self._hook()
         else:
