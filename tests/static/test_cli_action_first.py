@@ -8,7 +8,7 @@ reordering logic itself, not any concrete kind's behavior.
 """
 import pytest
 
-import owrap.cli as cli_module
+import owrap.kind as kind_module
 from owrap.cli import _resolve_kind_first, main
 
 
@@ -18,10 +18,10 @@ def toy_action_registry(monkeypatch):
         "todo": object(), "session": object(), "daemon": object(),
         "self": _ToySelf,
     }
-    monkeypatch.setattr(cli_module, "KIND_REGISTRY", registry)
-    monkeypatch.setattr(cli_module, "KIND_ALIASES", {})
+    monkeypatch.setattr(kind_module, "KIND_REGISTRY", registry)
+    monkeypatch.setattr(kind_module, "KIND_ALIASES", {})
     monkeypatch.setattr(
-        cli_module, "ACTION_REGISTRY",
+        kind_module, "ACTION_REGISTRY",
         {
             "add": ["todo", "session"],
             "start": ["session", "daemon"],
@@ -64,7 +64,7 @@ def test_verb_not_in_action_registry_returns_none():
 def test_verb_ambiguous_among_many_kinds_defaults_to_self(monkeypatch):
     # "config" names no owning kind -- falls back to self, like session.
     monkeypatch.setattr(
-        cli_module, "ACTION_REGISTRY", {"get": ["todo", "daemon", "self"]},
+        kind_module, "ACTION_REGISTRY", {"get": ["todo", "daemon", "self"]},
     )
     assert _resolve_kind_first(["get", "config"]) == ["self", "get", "config"]
 
@@ -73,14 +73,14 @@ def test_verb_ambiguous_among_many_kinds_prefers_a_matching_kind_over_self(
     monkeypatch,
 ):
     monkeypatch.setattr(
-        cli_module, "ACTION_REGISTRY", {"get": ["todo", "daemon", "self"]},
+        kind_module, "ACTION_REGISTRY", {"get": ["todo", "daemon", "self"]},
     )
     assert _resolve_kind_first(["get", "daemon"]) == ["daemon", "get"]
 
 
 def test_main_reports_ambiguous_verb_with_no_session_candidate(monkeypatch, capsys):
     monkeypatch.setattr(
-        cli_module, "ACTION_REGISTRY", {"add": ["todo", "daemon"]},
+        kind_module, "ACTION_REGISTRY", {"add": ["todo", "daemon"]},
     )
     with pytest.raises(SystemExit) as exc:
         main(["add", "proj", "text"])

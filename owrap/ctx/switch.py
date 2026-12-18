@@ -6,7 +6,7 @@ transcript whenever a switch goes ahead.
 import time
 
 from . import state
-from .dispatch import _pending_excerpt_len
+from .dispatch import _pending_excerpt_len, _window_lines
 from ..utils import config_keys
 from ..utils.paths import (
     claude_transcript_path, codex_transcript_path, get_workspace_path,
@@ -67,7 +67,7 @@ def _pending(session_id: str) -> list:
     for window_id, source, path in windows:
         if path is None or not path.exists():
             continue
-        lines = path.read_text().splitlines()
+        lines = _window_lines(session_id, window_id, path)
         size = _pending_excerpt_len(session_id, window_id, lines, source)
         pending.append((window_id, source, size))
     return pending

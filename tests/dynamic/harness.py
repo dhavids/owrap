@@ -46,6 +46,7 @@ class Env:
         self.no_api = no_api
         self.planner = planners.get(planner)
         self.model = model
+        self.hide_opencode = False
         self.failures = []
         self.passed = 0
         self.fallback = False
@@ -81,6 +82,11 @@ class Env:
             if not key.startswith(SESSION_VARS)
         }
         env.update(HOME=str(self.home), OWRAP_HOME=str(self.state))
+        if self.hide_opencode:
+            env["PATH"] = ":".join(
+                folder for folder in env.get("PATH", "").split(":")
+                if not os.access(os.path.join(folder, "opencode"), os.X_OK)
+            )
         if window:
             env["CLAUDE_CODE_SESSION_ID"] = window
         return env

@@ -279,11 +279,9 @@ class Task(Dispatch):
         )
         ctx_cfg = _read_config()
         cp = context_path(manager.session_id)
-        ctx_injected = False
         original_msg = msg
         if add_context and work.should_inject_context(ctx_cfg, manager.session_id, cp):
             msg = f"First read {cp} for context, then: {msg}"
-            ctx_injected = True
         msg += " " + ANTI_SUMMARY_SUFFIX
         exec_prompt = f"--executor {msg}"
         cmd = ["opencode", "run", "--thinking"]
@@ -357,13 +355,6 @@ class Task(Dispatch):
                     manager.run_log_path, original_msg[:80],
                     tag=f"[m:{msg_id}]" if msg_id else "",
                 )
-                try:
-                    manager.append_context_recent(
-                        original_msg[:80], rc, ctx=ctx_injected, kind="msg",
-                    )
-                    manager.update_frequent_files()
-                except Exception:
-                    pass
             manager.log_time(log_time)
             if url:
                 try:
@@ -443,11 +434,9 @@ class Task(Dispatch):
         task_file = tasks_dir / f'{task_name}.md'
         ctx_cfg = _read_config()
         cp = context_path(manager.session_id)
-        ctx_injected = False
         executor_md = get_agents_md_path()
         if work.should_inject_context(ctx_cfg, manager.session_id, cp):
             content = work.context_block(cp, executor_md) + content
-            ctx_injected = True
         content += " " + ANTI_SUMMARY_SUFFIX
         tasks_dir.mkdir(parents=True, exist_ok=True)
         task_file.write_text(content)
@@ -558,12 +547,6 @@ class Task(Dispatch):
                 pass
             manager.log_time(log_time)
             work.prepend_log_entry(manager.run_log_path, title, tag=f"[t:{task_name}]")
-            try:
-                if not skip_recent:
-                    manager.append_context_recent(title, rc, ctx=ctx_injected)
-                    manager.update_frequent_files()
-            except Exception:
-                pass
             if url:
                 try:
                     update_last_used(url)
@@ -591,11 +574,9 @@ class Task(Dispatch):
         fallback_file = FALLBACK_TASK
         ctx_cfg = _read_config()
         cp = context_path(manager.session_id)
-        ctx_injected = False
         executor_md = get_agents_md_path()
         if work.should_inject_context(ctx_cfg, manager.session_id, cp):
             content = work.context_block(cp, executor_md) + content
-            ctx_injected = True
         content += " " + ANTI_SUMMARY_SUFFIX
         fallback_file.write_text(f"--executor\n\n{content}")
         input_path.write_text("")
@@ -615,10 +596,4 @@ class Task(Dispatch):
         rc = 0
         manager.log_time(log_time)
         work.prepend_log_entry(manager.run_log_path, title, tag="[t:0]")
-        try:
-            if not skip_recent:
-                manager.append_context_recent(title, rc, ctx=ctx_injected)
-                manager.update_frequent_files()
-        except Exception:
-            pass
         return rc

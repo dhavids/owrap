@@ -194,11 +194,7 @@ class Exec(Dispatch):
         manager.log_time(log_time)
         work.prepend_log_entry(manager.exec_log_path, plan_name)
         try:
-            manager.append_context_recent(
-                plan_name, rc, ctx=ctx_instr is not None, kind="exec",
-            )
             manager.refresh_context_plan(plan_path)
-            manager.update_frequent_files()
         except Exception:
             pass
         if url:

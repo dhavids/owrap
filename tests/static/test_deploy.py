@@ -149,3 +149,81 @@ def test_validate_target_preserves_first_live_snapshot(tmp_path):
     assert _git(target, "branch", "--show-current") == "main"
     assert _git(target, "rev-parse", "HEAD") == live_commit
     assert _git(target, "rev-parse", "live") == live_commit
+
+
+def _live(tmp_path, source):
+    origin = tmp_path / "origin"
+    origin.mkdir()
+    _git(origin, "init", "--bare", "-b", "main")
+    target = tmp_path / "target"
+    target.mkdir()
+    _git(target, "init", "-b", "main")
+    _git(target, "config", "user.name", "Test")
+    _git(target, "config", "user.email", "test@example.com")
+    (target / "old.py").write_text("old\n")
+    _git(target, "add", "--all")
+    _git(target, "commit", "-m", "live")
+    _git(target, "remote", "add", "origin", str(origin))
+    _git(target, "push", "-u", "origin", "main")
+    return target
+
+
+def test_apply_refuses_over_unpushed_promotion(tmp_path):
+    source = tmp_path / "source"
+    _repository(source)
+    target = _live(tmp_path, source)
+    deploy.promote(source, target, apply=True, install=False)
+    (source / "app.py").write_text("print('two')\n")
+    _git(source, "commit", "-am", "second")
+
+    try:
+        deploy.promote(source, target, apply=True, install=False)
+    except RuntimeError as exc:
+        assert "--reapply" in str(exc)
+    else:
+        raise AssertionError("apply stacked on an unpushed promotion")
+
+
+def test_reapply_collapses_unpushed_promotions_and_fails_once_pushed(tmp_path):
+    source = tmp_path / "source"
+    _repository(source)
+    target = _live(tmp_path, source)
+    base = _git(target, "rev-parse", "HEAD")
+    deploy.promote(source, target, apply=True, install=False)
+    (source / "app.py").write_text("print('two')\n")
+    _git(source, "commit", "-am", "second")
+
+    deploy.promote(
+        source, target, reapply=True, install=False, message="One promotion",
+    )
+
+    assert _git(target, "rev-list", "--first-parent", "--count", "HEAD") == "2"
+    assert _git(target, "rev-parse", "HEAD^1") == base
+    assert _git(target, "log", "-1", "--format=%s") == "One promotion"
+    assert (target / "app.py").read_text() == "print('two')\n"
+    _git(target, "push", "origin", "main")
+    try:
+        deploy.promote(source, target, reapply=True, install=False)
+    except RuntimeError as exc:
+        assert "nothing to reapply" in str(exc)
+    else:
+        raise AssertionError("reapply rewrote pushed history")
+
+
+def test_require_idle_fails_on_active_jobs(monkeypatch):
+    monkeypatch.setattr(deploy, "active_jobs", lambda: ["abc123"])
+
+    try:
+        deploy.require_idle(wait=False)
+    except RuntimeError as exc:
+        assert "abc123" in str(exc) and "--wait" in str(exc)
+    else:
+        raise AssertionError("promotion ran over an active job")
+
+
+def test_require_idle_waits_for_jobs_to_finish(monkeypatch):
+    runs = iter([["abc123"], []])
+    monkeypatch.setattr(deploy, "active_jobs", lambda: next(runs))
+    monkeypatch.setattr(deploy.time, "sleep", lambda s: None)
+
+    deploy.require_idle(wait=True)

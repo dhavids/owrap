@@ -10,13 +10,17 @@ from .context import set_key_locations, split_key_locations
 from .origin import branch_origin, strip_tag, tag_entries
 from ..utils.constants import REPOSITORY_HEADINGS
 from ..utils.io.filelock import file_lock
+from ..utils.log import rtlog
 from ..utils.memory.records import (
-    repository_checkouts, resolve_memory_target, touch_record_last_updated,
+    mirror_docs, repository_checkouts, resolve_memory_target,
+    touch_record_last_updated,
 )
 from ..utils.parser.sections import (
     extract_section, merge_log_entries, replace_section, split_top_sections,
 )
-from ..utils.paths import _read_config, context_lock_path, get_workspace_path
+from ..utils.paths import (
+    _read_config, context_lock_path, get_workspace_path, path_may_exist,
+)
 from ..utils.session.resolver import _parse, session_file
 
 
@@ -75,6 +79,10 @@ def apply_record_output(
                 block, path, event_ns, snapshot,
                 branch_origin(session_id, repo_id),
             )
+    try:
+        mirror_docs()
+    except OSError as exc:
+        rtlog.log("docs.copy_failed", error=str(exc)[:200])
 
 
 def merge_record_project(block, path, original_snapshot, event_ns=None):
@@ -277,4 +285,4 @@ def key_location_still_exists(line: str, roots=()) -> bool:
         return True
     if not roots:
         return True
-    return any((root / path_str).exists() for root in roots)
+    return any(path_may_exist(root / path_str) for root in roots)

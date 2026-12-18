@@ -38,6 +38,7 @@ SESSIONS_DIR.mkdir(parents=True, exist_ok=True)
 LOCKS_DIR = RUNTIME_HOME / "locks"
 LOCKS_DIR.mkdir(parents=True, exist_ok=True)
 BACKUPS_DIR = RUNTIME_HOME / "backups"
+DOCS_COPY_DIR = RUNTIME_HOME / ".docs"
 BACKUPS_DIR.mkdir(parents=True, exist_ok=True)
 TEMPLATES_DIR = OWRAP_ROOT / "templates"
 CONFIGS_DIR = RUNTIME_HOME / "configs"
@@ -256,6 +257,17 @@ def _stat_pair(path) -> tuple:
     except OSError:
         return (0, 0)
     return (st.st_mtime, st.st_size)
+
+
+def path_may_exist(path) -> bool:
+    """
+    False only when `path` is known to be missing; a path behind an
+    unreadable directory counts as present.
+    """
+    try:
+        return Path(path).exists()
+    except PermissionError:
+        return True
 
 
 def get_workspace_config(workspace_name: str) -> dict:

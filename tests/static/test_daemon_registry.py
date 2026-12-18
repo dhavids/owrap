@@ -101,3 +101,30 @@ def test_death_details_use_the_last_tick_of_that_daemon(monkeypatch, tmp_path):
     assert (details["lived_s"], details["gone_for_s"]) == (600, 30)
     assert details["running"] == ["ctx"]
     assert other["tick"] is False and "gone_for_s" not in other
+
+
+def test_stop_lets_the_daemon_unregister_before_it_is_killed(monkeypatch, tmp_path):
+    lock = tmp_path / "daemon.lock"
+    pid_file = tmp_path / "daemon.pid"
+    for name, value in (("DAEMON_LOCK_FILE", lock), ("DAEMON_PID_FILE", pid_file)):
+        monkeypatch.setattr(daemon_module, name, value)
+    code = (
+        "import signal, sys, time\n"
+        "from owrap.utils.io.filelock import file_lock\n"
+        "def stop(*_):\n"
+        f"    with file_lock({str(lock)!r}):\n"
+        "        sys.exit(0)\n"
+        "signal.signal(signal.SIGTERM, stop)\n"
+        "print('up', flush=True)\n"
+        "time.sleep(30)\n"
+    )
+    proc = subprocess.Popen(
+        [sys.executable, "-c", code], stdout=subprocess.PIPE, text=True,
+        cwd=str(daemon_module.OWRAP_ROOT),
+    )
+    proc.stdout.readline()
+    pid_file.write_text(str(proc.pid))
+
+    daemon_module.Daemon()._stop_process(timeout=3.0)
+
+    assert proc.wait(timeout=5) == 0

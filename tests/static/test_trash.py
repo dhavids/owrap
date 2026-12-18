@@ -123,3 +123,29 @@ def test_sweep_trash_respects_custom_retention_arg(tmp_path):
 
     assert removed == 1
     assert not entry.exists()
+
+
+def test_restore_refuses_a_project_that_already_has_a_session(tmp_path):
+    from owrap.utils.session import resolver
+    from owrap.utils.session import trash as trash_mod
+
+    trash_dir, sessions_dir, runtime_dir, docs_dir = _patch_paths(tmp_path)
+    sid = "old001"
+    (sessions_dir / sid).mkdir(parents=True)
+    (sessions_dir / sid / ".session").write_text(
+        f"session_id={sid}\nproject_id=wcp\n"
+    )
+
+    with patch.object(trash_mod, "TRASH_DIR", trash_dir), \
+         patch.object(trash_mod, "SESSIONS_DIR", sessions_dir), \
+         patch.object(trash_mod, "RUNTIME_DIR", runtime_dir), \
+         patch.object(trash_mod, "DOCS_DIR", docs_dir), \
+         patch.object(trash_mod, "session_dir", lambda s: sessions_dir / s), \
+         patch.object(resolver, "list_sessions", lambda: [
+             {"session_id": "new002", "project_id": "wcp"},
+         ]):
+        trash_mod.move_to_trash(sid)
+        with pytest.raises(ValueError, match="new002"):
+            trash_mod.restore_from_trash(sid)
+
+    assert (trash_dir / sid).exists()

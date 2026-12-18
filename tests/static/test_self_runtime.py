@@ -140,6 +140,7 @@ def test_history_missing_file_reports_cleanly(tmp_path, monkeypatch, capsys):
 
 
 def _wire_cli(monkeypatch, cli_module, log_path, **extra_kinds):
+    import owrap.kind as kind_module
     import owrap.utils.log.rtlog as rtlog_module
 
     monkeypatch.delenv("OWRAP_TEST_MODE", raising=False)
@@ -153,9 +154,9 @@ def _wire_cli(monkeypatch, cli_module, log_path, **extra_kinds):
             pass
 
     registry = {"daemon": _NoopDaemon, **extra_kinds}
-    monkeypatch.setattr(cli_module, "KIND_REGISTRY", registry)
-    monkeypatch.setattr(cli_module, "KIND_ALIASES", {})
-    monkeypatch.setattr(cli_module, "ACTION_REGISTRY", {})
+    monkeypatch.setattr(kind_module, "KIND_REGISTRY", registry)
+    monkeypatch.setattr(kind_module, "KIND_ALIASES", {})
+    monkeypatch.setattr(kind_module, "ACTION_REGISTRY", {})
 
 
 def test_main_logs_cmd_start_and_end_to_rtlog(monkeypatch, tmp_path):

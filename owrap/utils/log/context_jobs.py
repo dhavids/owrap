@@ -11,6 +11,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from ..constants import RECENT_TASK_RETENTION_S
+from ..io.atomic import write_atomic
 from ..io.filelock import file_lock
 from .. import paths
 from . import rtlog
@@ -18,6 +19,8 @@ from . import rtlog
 JOB_SWEEP_AGE_S = 1800
 # Stage changes reach the runtime log as one per-stage count per this window.
 PROGRESS_LOG_S = 3600
+# A job still marked active this long after its last update is dropped from the index.
+INDEX_STALE_S = 3600
 
 
 def create(session_id: str, window_id: str, kind: str) -> Path:
@@ -54,6 +57,7 @@ def update(job_dir: Path, **fields) -> dict:
         finally:
             if os.path.exists(temp_path):
                 os.unlink(temp_path)
+    _sync_index(data, job_dir)
     if "stage" in fields:
         stage = str(data.get("stage")).replace(" ", "_")
         rtlog.tally("ctx.progress", PROGRESS_LOG_S, **{stage: 1})
@@ -125,6 +129,77 @@ def tail(path: Path, limit: int = 320) -> str:
         return ""
 
 
+def _index_path() -> Path:
+    return paths.SESSIONS_DIR / "_index" / "ctx_jobs.json"
+
+
+def _read_index() -> dict | None:
+    """
+    The job index as {job_id: status record}, or None when it is missing.
+    """
+    try:
+        return json.loads(_index_path().read_text())
+    except (OSError, ValueError):
+        return None
+
+
+def _live_enough(job: dict, now: float) -> bool:
+    """
+    Whether the index should keep a job: still active and recently
+    updated, or finished within the retention window.
+    """
+    if job.get("status") in ("queued", "running"):
+        return now - job.get("updated", 0) < INDEX_STALE_S
+    ended = job.get("finished", job.get("updated", job.get("queued", 0)))
+    return now - ended <= RECENT_TASK_RETENTION_S
+
+
+def _sync_index(data: dict, job_dir: Path) -> None:
+    """
+    Record one job's latest status in the index, so readers need not
+    scan every session's job folders.
+    """
+    record = dict(data, job_dir=str(job_dir))
+    now = time.time()
+    path = _index_path()
+    with file_lock(path.with_suffix(".lock")):
+        jobs = _read_index() or {}
+        jobs[record["job_id"]] = record
+        kept = {key: job for key, job in jobs.items() if _live_enough(job, now)}
+        write_atomic(path, json.dumps(kept))
+
+
+def rebuild_index() -> None:
+    """
+    Rewrite the index from the job folders on disk, repairing any record
+    a crashed writer missed.
+    """
+    now = time.time()
+    kept = {
+        job["job_id"]: job for job in _load_all(None)
+        if "job_id" in job and _live_enough(job, now)
+    }
+    path = _index_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with file_lock(path.with_suffix(".lock")):
+        write_atomic(path, json.dumps(kept))
+
+
+def _indexed(session_id: str | None) -> list[dict]:
+    """
+    The indexed jobs, for one session or all, building the index first
+    when it does not exist yet.
+    """
+    jobs = _read_index()
+    if jobs is None:
+        rebuild_index()
+        jobs = _read_index() or {}
+    return [
+        job for job in jobs.values()
+        if not session_id or job.get("session_id") == session_id
+    ]
+
+
 def _load_all(session_id: str | None) -> list[dict]:
     """
     Read every stored context job's status record from session storage.
@@ -159,9 +234,9 @@ def get(job_id: str) -> dict | None:
 
 def recent(session_id: str | None = None, limit: int = 8) -> list[dict]:
     """
-    Read active and recent context jobs from session storage.
+    Read active and recent context jobs from the job index.
     """
-    jobs = _load_all(session_id)
+    jobs = _indexed(session_id)
     active = []
     done = []
     now = time.time()

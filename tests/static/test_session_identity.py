@@ -303,3 +303,90 @@ def test_start_with_zero_args_creates_anonymous_session_without_legacy_file(
     assert not data.get("target_kind")
     assert not data.get("area")
     assert not docs_root.exists()
+
+
+def test_housekeeping_keeps_fresh_orphan_session_folders(tmp_path, monkeypatch):
+    import os
+    import time
+
+    from owrap.dispatch import manager as mod
+
+    live = tmp_path / "live"
+    live.mkdir()
+    (live / ".session").write_text("session_id=live\n")
+    fresh = tmp_path / "fresh"
+    old = tmp_path / "old"
+    fresh.mkdir()
+    old.mkdir()
+    aged = time.time() - mod.ORPHAN_AGE_S - 60
+    os.utime(old, (aged, aged))
+    monkeypatch.setattr(mod, "SESSIONS_DIR", tmp_path)
+    monkeypatch.setattr(mod, "session_files", lambda: [live / ".session"])
+    monkeypatch.setattr(mod, "sweep_trash", lambda: 0)
+    manager = mod.Manager.__new__(mod.Manager)
+    manager._logger = None
+
+    manager._housekeeping()
+
+    assert live.exists() and fresh.exists() and not old.exists()
+
+
+@pytest.fixture
+def start_env(monkeypatch, tmp_path):
+    """
+    A window holding `held` (a session record or None) with the given
+    sessions on disk; returns the list of ids `start` attached to.
+    """
+    from owrap.session import start as start_module
+
+    attached = []
+
+    def setup(held, sessions):
+        found = ("held", tmp_path / "held", "env") if held is not None else (
+            (None, None, "missing")
+        )
+        monkeypatch.setattr(
+            start_module, "resolve",
+            lambda mode: found if mode == "lookup" else (
+                ("minted", tmp_path / "minted", "minted")
+            ),
+        )
+        monkeypatch.setattr(start_module, "_parse", lambda path: held or {})
+        monkeypatch.setattr(resolver, "list_sessions", lambda: sessions)
+        monkeypatch.setattr(start_module, "_attach_pointer", attached.append)
+        monkeypatch.setattr(start_module, "_sf", lambda sid: tmp_path / sid)
+        return start_module._start_session
+
+    return setup, attached
+
+
+def test_start_attaches_to_the_projects_existing_session(start_env):
+    setup, attached = start_env
+    resolve_session = setup(None, [
+        {"session_id": "old1", "project_id": "wcp"},
+        {"session_id": "other", "project_id": "thesis"},
+        {"session_id": "repo", "repository_id": "wcp"},
+        {"session_id": "child", "project_id": "wcp", "parent_session_id": "old1"},
+    ])
+    sid, _ = resolve_session("wcp")
+    assert sid == "old1" and attached == ["old1"]
+
+
+def test_start_refuses_when_several_sessions_share_the_project(start_env, capsys):
+    setup, attached = start_env
+    resolve_session = setup(None, [
+        {"session_id": "a1", "project_id": "wcp"},
+        {"session_id": "b2", "project_id": "wcp"},
+    ])
+    with pytest.raises(SystemExit):
+        resolve_session("wcp")
+    assert "a1, b2" in capsys.readouterr().err and attached == []
+
+
+def test_start_keeps_the_window_session_already_on_the_project(start_env):
+    setup, attached = start_env
+    resolve_session = setup({"project_id": "wcp"}, [
+        {"session_id": "held", "project_id": "wcp"},
+        {"session_id": "old1", "project_id": "wcp"},
+    ])
+    assert resolve_session("wcp")[0] == "held" and attached == []

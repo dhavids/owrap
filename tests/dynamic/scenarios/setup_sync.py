@@ -22,9 +22,16 @@ def run(env) -> None:
     settings = json.loads(
         (env.workspace / ".claude" / "settings.local.json").read_text()
     )
-    for event in ("PreToolUse", "PreCompact", "SessionStart"):
+    # The permission and the reminder hook share PreToolUse; one prompt hook.
+    for event, count in (
+        ("PreToolUse", 2), ("UserPromptSubmit", 1), ("PreCompact", 1),
+        ("SessionStart", 1),
+    ):
         groups = settings["hooks"].get(event, [])
-        env.check(f"exactly one {event} hook after two syncs", len(groups) == 1, groups)
+        env.check(
+            f"{count} {event} hook group(s) after two syncs",
+            len(groups) == count, groups,
+        )
     commands = [
         hook["command"] for groups in settings["hooks"].values()
         for group in groups for hook in group["hooks"]

@@ -1,11 +1,13 @@
 """
 Read/write access to a session's ctx_state.json: attached windows,
 per-window transcript cursors and touched-path queues, currently-
-running dispatch tasks, and the session-level ctx dispatch status.
+running dispatch tasks, the session-level ctx dispatch status, and the
+per-file work counts the refresh banner ranks.
 """
 import json
 import os
 import time
+from pathlib import Path
 
 from ..utils.session.resolver import owrap_sid_for_ccsid, owrap_sid_for_codex_session_id
 from ..utils.io.filelock import file_lock
@@ -13,8 +15,12 @@ from ..utils.log import rtlog
 from ..utils.parser.text import age_str
 from ..utils.paths import (
     ctx_state_lock_path, session_ctx_counters_path, session_ctx_state_path,
-    session_ctx_touched_path,
+    path_may_exist, session_ctx_touched_path,
 )
+from .excerpt import tally_files
+
+# Factor each update applies to the stored file counts
+FILE_DECAY = 0.8
 
 
 def register_ctx_state_window(
@@ -284,6 +290,18 @@ def read_window_state(session_id: str, ccsid: str) -> dict:
         return dict(state["windows"].get(ccsid, {}))
 
 
+def update_window_state(session_id: str, ccsid: str, **fields) -> None:
+    """
+    Merge `fields` into one window's state under the lock, leaving its
+    other keys as they are, so a slow caller cannot overwrite a mark that
+    moved meanwhile.
+    """
+    with file_lock(ctx_state_lock_path(session_id)):
+        state = read_ctx_state(session_id)
+        state["windows"].setdefault(ccsid, {}).update(fields)
+        write_ctx_state(session_id, state)
+
+
 def write_window_state(session_id: str, data: dict, ccsid: str) -> None:
     with file_lock(ctx_state_lock_path(session_id)):
         state = read_ctx_state(session_id)
@@ -370,3 +388,88 @@ def advance_marks(window: dict, mode: str, ns: int, by: str = "") -> None:
         "ctx.mark", mode=mode, by=by, ctx=[ctx_mark, window["transcript_cursor_ns"]],
         pctx=[pctx_mark, window["pctx_cursor_ns"]],
     )
+
+
+def file_score(row: dict) -> float:
+    """
+    Edits weigh most, then how much text they changed, then reads.
+    """
+    return row["edits"] * 3 + row["reads"] + row["chars"] / 500
+
+
+def record_files(owrap_sid: str, lines: list) -> None:
+    """
+    Add the new calls in `lines` to the session's counts, skipping calls at
+    or before the stored high-water mark.
+    """
+    path = session_ctx_state_path(owrap_sid)
+    with file_lock(ctx_state_lock_path(owrap_sid)):
+        try:
+            state = json.loads(path.read_text())
+        except (OSError, json.JSONDecodeError):
+            return
+        if not isinstance(state, dict):
+            return
+        files = state.setdefault("files", {})
+        found, newest = tally_files(lines, state.get("files_ns", 0))
+        if not found:
+            return
+        for have in files.values():
+            for key in ("reads", "edits", "chars"):
+                have[key] = round(have[key] * FILE_DECAY, 2)
+        for name, row in found.items():
+            have = files.setdefault(
+                name, {"reads": 0, "edits": 0, "chars": 0, "last_ns": 0},
+            )
+            for key in ("reads", "edits", "chars"):
+                have[key] += row[key]
+            have["last_ns"] = max(have["last_ns"], row["last_ns"])
+        # Keep only the 200 highest-scoring files
+        if len(files) > 200:
+            keep = sorted(
+                files, key=lambda n: (file_score(files[n]), files[n]["last_ns"]),
+            )[-200:]
+            state["files"] = {name: files[name] for name in keep}
+        state["files_ns"] = newest
+        path.write_text(json.dumps(state))
+
+
+def is_record_path(path: str, docs_root, skip: set) -> bool:
+    """
+    Whether `path` is a record or session file the banner already points
+    at, or one in `skip`.
+    """
+    if "/.owrap/" in path or any(
+        path == name or path.endswith("/" + name) for name in skip
+    ):
+        return True
+    if docs_root is None:
+        return False
+    try:
+        relative = Path(path).relative_to(docs_root)
+    except ValueError:
+        return False
+    return bool(relative.parts) and relative.parts[0] in (
+        "projects", "repositories", "memory",
+    )
+
+
+def ranked_files(owrap_sid: str, count: int, docs_root, skip: set) -> list:
+    """
+    The `count` highest-scoring files as (path, counts), leaving out records,
+    anything in `skip` and files that no longer exist.
+    """
+    try:
+        files = json.loads(session_ctx_state_path(owrap_sid).read_text())
+        files = files.get("files", {})
+    except (OSError, json.JSONDecodeError, AttributeError):
+        return []
+    order = sorted(
+        files, key=lambda n: (file_score(files[n]), files[n]["last_ns"]),
+        reverse=True,
+    )
+    keep = [
+        n for n in order
+        if path_may_exist(n) and not is_record_path(n, docs_root, skip)
+    ]
+    return [(name, files[name]) for name in keep[:count]]

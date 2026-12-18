@@ -9,9 +9,12 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
+from ..io.atomic import mirror_tree
 from ..io.filelock import file_lock
 from ..parser.sections import extract_section, replace_section
-from ..paths import _read_config, get_workspace_config
+from ..paths import (
+    CONFIGS_DIR, DOCS_COPY_DIR, _read_config, get_workspace_config,
+)
 
 _SLUG = re.compile(r"[a-z0-9][a-z0-9-]*\Z")
 
@@ -52,6 +55,24 @@ def docs_root(workspace: str = "") -> Path:
     if not root:
         raise ValueError("docs_root not configured")
     return Path(root)
+
+
+def mirror_docs() -> int:
+    """
+    Copy each workspace's docs root into `.docs/<workspace>` in the owrap
+    home, for another machine to read, and return the files changed.
+    """
+    changed = 0
+    seen = set()
+    for config_file in sorted(CONFIGS_DIR.glob("*.json")):
+        name = config_file.stem
+        root = get_workspace_config(name).get("docs_root")
+        if name == "base" or not root or root in seen:
+            continue
+        seen.add(root)
+        if Path(root).is_dir():
+            changed += mirror_tree(Path(root), DOCS_COPY_DIR / name)
+    return changed
 
 
 def _slug(value: str, label: str) -> str:

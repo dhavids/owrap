@@ -12,6 +12,7 @@ Updated the manual path by hand.
 
 
 def run(env) -> None:
+    env.hide_opencode = True
     window, sid = env.start()
     (edited,) = env.source_files("manual.py")
     env.add_turn(window, [edited], "Update the manual path.")
@@ -66,3 +67,24 @@ def run(env) -> None:
     env.check("a rejected output is logged", '"ok": false' in log and "ctx.merge" in log)
     banner = env.owrap("refresh", window=window).out
     env.check("a failed update is shown", "dispatch: failed" in banner, banner)
+
+    env.add_turn(window, [edited], "Record the manual path.")
+    env.owrap("pctx", "template", window=window)
+    output.write_text(
+        OUTPUT.format(path=edited)
+        + "# Project: demo\n## Decisions\n- Update records by hand — no opencode\n"
+        + "# Repository: demo-repo\n## Components\n"
+        + f"- {edited.name} — the manual path\n",
+    )
+    result = env.owrap("pctx", "done", "--force", window=window)
+    project = (env.docs / "projects" / "demo" / "main.md").read_text()
+    repository = (env.docs / "repositories" / "demo-repo" / "main.md").read_text()
+    env.check(
+        "pctx done merges the records without opencode",
+        result.returncode == 0, result.out,
+    )
+    env.check("the project decision landed", "Update records by hand" in project, project)
+    env.check(
+        "the repository component landed", "the manual path" in repository,
+        repository,
+    )

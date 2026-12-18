@@ -18,6 +18,7 @@ import math
 import os
 import re
 import shlex
+import shutil
 import subprocess
 import sys
 import time
@@ -28,7 +29,7 @@ from . import state
 from .excerpt import (
     extract_codex_excerpt_lines, extract_excerpt_lines, fmt_ts_ns,
     has_recognized_transcript_entries, last_attach_ts_ns, latest_event_ns,
-    lines_up_to_ceiling,
+    lines_up_to_ceiling, read_after, read_end,
 )
 from .records import apply_record_output, validate_output
 from .templates import (
@@ -70,6 +71,7 @@ PCTX_START_CHARS = int(MAX_EXCERPT_CHARS * config_keys.defaults()["pctx_start"])
 CTX_MIN_INTERVAL_S = 300
 AUTO_CTX_STATE_FILE = RUNTIME_DIR / "auto_ctx_backoff.json"
 AUTO_CTX_FAILS_BEFORE_BACKOFF = 3
+REMIND_EVERY_S = 300
 # 15m, 1h, 2h, then back to 15m.
 AUTO_CTX_BACKOFF_SCHEDULE_S = (900, 3600, 7200)
 # Auto-detach a window idle (or transcript-less) this long.
@@ -80,11 +82,21 @@ STALE_SWEEP_LOG_S = 3600
 CTX_CHECK_LOG_S = 3600
 
 
+def opencode_installed() -> bool:
+    """
+    Whether the opencode binary is on PATH.
+    """
+    return shutil.which("opencode") is not None
+
+
 def read_opencode_status_detail() -> dict:
     """
     Return the shared opencode health flag as {"status", "reason",
-    "since"} — "up"/no reason if the flag has never been written.
+    "since"} — "up"/no reason if the flag has never been written, and
+    "down" with reason "not_installed" when the binary is missing.
     """
+    if not opencode_installed():
+        return {"status": "down", "reason": "not_installed", "since": None}
     try:
         data = json.loads(OPENCODE_STATUS_FILE.read_text())
     except (OSError, json.JSONDecodeError):
@@ -320,7 +332,7 @@ def run_manual(mode: str = None, subproject: str = None) -> None:
         sys.exit(1)
     transcript_path = str(transcript)
     # Bound the dispatch to now, not whenever it clears dispatch.lock.
-    cursor_ceiling_ns = latest_event_ns(transcript.read_text().splitlines())
+    cursor_ceiling_ns = latest_event_ns(read_end(transcript))
 
     sf_path = session_file(owrap_sid)
     d = _parse(sf_path) if sf_path.exists() else {}
@@ -443,15 +455,30 @@ def _dispatch_and_track(
         ctx_dir = session_ctx_dir(owrap_sid, ccsid)
         with (job_dir / "output.log").open("a") as log_fd:
             with contextlib.redirect_stdout(log_fd), contextlib.redirect_stderr(log_fd):
-                with file_lock(ctx_dir / "dispatch.lock"):
-                    rc = _dispatch_tracked(
-                        owrap_sid, ccsid, transcript_path, config,
-                        do_context=True, do_protocol=(mode == "pctx"),
-                        source=source, job_dir=job_dir, is_auto=is_auto,
-                        transcript_lines=transcript_lines,
-                    )
+                try:
+                    with file_lock(ctx_dir / "dispatch.lock"):
+                        rc = _dispatch_tracked(
+                            owrap_sid, ccsid, transcript_path, config,
+                            do_context=True, do_protocol=(mode == "pctx"),
+                            source=source, job_dir=job_dir, is_auto=is_auto,
+                            transcript_lines=transcript_lines,
+                        )
+                except Exception as exc:
+                    # Without this the log ends at the model's "Done.".
+                    print(f"ctx-worker: update failed: {exc!r}")
+                    raise
     finally:
         context_jobs.finish(job_dir, rc)
+
+
+def _window_lines(owrap_sid: str, ccsid: str, transcript_path) -> list:
+    """
+    The transcript lines a window's pending update can need: from just before
+    its older mark to the end.
+    """
+    counters = state.read_window_state(owrap_sid, ccsid)
+    older = min(state.mark_ns(counters, "ctx"), state.mark_ns(counters, "pctx"))
+    return read_after(transcript_path, older)
 
 
 def _auto_mode(
@@ -477,6 +504,64 @@ def _auto_mode(
         owrap_sid, ccsid, transcript_lines, source, "ctx",
     )
     return "ctx" if pending >= config_keys.ctx_min_chars() else None
+
+
+def _mode_for(lengths: dict, at_compaction: bool = False) -> str | None:
+    """
+    The update `_auto_mode` would pick, from already measured pending
+    lengths ({"ctx": n, "pctx": n}).
+    """
+    pctx_floor = (
+        config_keys.ctx_min_chars() if at_compaction
+        else config_keys.pctx_start_chars()
+    )
+    if lengths["pctx"] >= pctx_floor:
+        return "pctx"
+    return "ctx" if lengths["ctx"] >= config_keys.ctx_min_chars() else None
+
+
+def pending_lengths(owrap_sid: str, ccsid: str, transcript_path) -> dict:
+    """
+    The pending chars for each mark, as {"ctx": n, "pctx": n}. A saved
+    result is reused while the transcript size, both marks and the touched
+    entries are what it was measured at, so an unchanged window costs one
+    stat; otherwise it is measured and saved.
+    """
+    size = Path(transcript_path).stat().st_size
+    window = state.read_window_state(owrap_sid, ccsid)
+    key = [
+        size, state.mark_ns(window, "ctx"), state.mark_ns(window, "pctx"),
+        len(window.get("touched", [])),
+    ]
+    saved = window.get("pending")
+    if saved and saved.get("key") == key:
+        return saved["lengths"]
+    lines = _window_lines(owrap_sid, ccsid, transcript_path)
+    lengths = {
+        mode: _pending_excerpt_len(owrap_sid, ccsid, lines, "claude", mode)
+        for mode in ("ctx", "pctx")
+    }
+    state.update_window_state(
+        owrap_sid, ccsid, pending={"key": key, "lengths": lengths},
+    )
+    return lengths
+
+
+def check_pending() -> None:
+    """
+    While opencode is down, keep each attached window's pending result
+    saved so the reminder hook only reads it. Never raises.
+    """
+    if read_opencode_status() != "down":
+        return
+    workspace = get_workspace_path()
+    for ccsid, owrap_sid in all_attached_ccsid_pairs():
+        try:
+            transcript_path = claude_transcript_path(ccsid, workspace)
+            if transcript_path.exists():
+                pending_lengths(owrap_sid, ccsid, transcript_path)
+        except Exception as exc:
+            rtlog.log("ctx.pending_failed", window=ccsid, error=str(exc)[:200])
 
 
 def _skip(reason: str, **fields) -> None:
@@ -510,6 +595,9 @@ def check_all_attached() -> None:
     config = _read_config()
     if not config.get("owrap_context_manager_enabled", True):
         return
+    if not opencode_installed():
+        rtlog.tally("ctx.check", CTX_CHECK_LOG_S, no_opencode=1)
+        return
     now = time.time()
     if not _auto_ctx_due(now):
         rtlog.tally("ctx.check", CTX_CHECK_LOG_S, backed_off=1)
@@ -528,7 +616,7 @@ def check_all_attached() -> None:
             if _ctx_window_recently_attempted(owrap_sid, ccsid, now):
                 cooldown += 1
                 continue
-            transcript_lines = transcript_path.read_text().splitlines()
+            transcript_lines = _window_lines(owrap_sid, ccsid, transcript_path)
             mode = _auto_mode(owrap_sid, ccsid, transcript_lines, "claude")
             if mode is None:
                 too_small += 1
@@ -560,7 +648,7 @@ def check_all_attached() -> None:
             if _ctx_window_recently_attempted(owrap_sid, cid, now):
                 cooldown += 1
                 continue
-            transcript_lines = transcript_path.read_text().splitlines()
+            transcript_lines = _window_lines(owrap_sid, cid, transcript_path)
             mode = _auto_mode(owrap_sid, cid, transcript_lines, "codex")
             if mode is None:
                 too_small += 1
@@ -762,7 +850,7 @@ def _dispatch(
         if not transcript_path or not Path(transcript_path).exists():
             print("ctx-worker: transcript path missing", file=sys.stderr)
             return 1, "transcript path missing", None
-        transcript_lines = Path(transcript_path).read_text().splitlines()
+        transcript_lines = _window_lines(owrap_sid, ccsid, transcript_path)
     if cursor_ceiling_ns is not None:
         transcript_lines = lines_up_to_ceiling(transcript_lines, cursor_ceiling_ns)
 
@@ -783,6 +871,8 @@ def _dispatch(
         new_assistant_texts = extract_excerpt_lines(
             transcript_lines, effective_cursor_ns,
         )
+    if source != "codex":
+        state.record_files(owrap_sid, transcript_lines)
     touched_entries = state.load_touched_entries(owrap_sid, ccsid)
     touched_lines = [
         f"[Touched] {e['path']}" + (f" — {e['note']}" if e.get("note") else "")
@@ -1083,6 +1173,39 @@ def _classify_opencode_failure(attempt_metas) -> str:
     return "model_error: no output from any attempt"
 
 
+def reminder_text(hook_data: dict) -> str:
+    """
+    The reminder to update context by hand, or "" when opencode is up,
+    nothing is pending, or one was given recently.
+    """
+    if read_opencode_status() != "down":
+        return ""
+    ccsid = hook_data.get("session_id", "")
+    transcript_path = hook_data.get("transcript_path", "")
+    owrap_sid = owrap_sid_for_ccsid(ccsid) if ccsid else None
+    if not owrap_sid or not transcript_path or not Path(transcript_path).exists():
+        return ""
+    now = time.time()
+    last = state.read_window_state(owrap_sid, ccsid).get("last_remind_ts", 0)
+    if now - last < REMIND_EVERY_S:
+        return ""
+    mode = _mode_for(pending_lengths(owrap_sid, ccsid, transcript_path))
+    if mode is None:
+        return ""
+    state.update_window_state(owrap_sid, ccsid, last_remind_ts=now)
+    rtlog.log("ctx.remind", mode=mode, window=ccsid)
+    flag, scope = (
+        ("--mpctx", "context.md and the records") if mode == "pctx"
+        else ("--mctx", "context.md")
+    )
+    return (
+        "#DO NOW\n"
+        "opencode is not available, so context is not updating by itself and "
+        f"the transcript has outgrown the last update. Run {flag} now "
+        f"({scope}), then carry on with the request."
+    )
+
+
 def hook_run() -> None:
     """
     Receive Claude/Codex's PreCompact hook data (on stdin) and spawn
@@ -1115,6 +1238,9 @@ def hook_run() -> None:
     if _is_high_risk_sid(owrap_sid):
         _skip("high_risk", trigger="hook", window=ccsid)
         return
+    if not opencode_installed():
+        _skip("no_opencode", trigger="hook", window=ccsid)
+        return
 
     # Same floor as every other caller -- skip outright rather than
     # spawn a subprocess _dispatch would immediately reject anyway.
@@ -1129,7 +1255,7 @@ def hook_run() -> None:
     if not transcript_path or not Path(transcript_path).exists():
         _skip("no_transcript", trigger="hook", window=ccsid)
         return
-    transcript_lines = Path(transcript_path).read_text().splitlines()
+    transcript_lines = _window_lines(owrap_sid, ccsid, transcript_path)
     mode = _auto_mode(
         owrap_sid, ccsid, transcript_lines, source, at_compaction=True,
     )

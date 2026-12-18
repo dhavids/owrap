@@ -324,6 +324,7 @@ def stage_claude(
     executable = _executable(bin_dir, "owrap")
     values["PERMIT_COMMAND"] = f"{executable} p"
     values["CTX_COMMAND"] = f"{executable} ctx get hook"
+    values["REMIND_COMMAND"] = f"{executable} ctx get remind"
     values["REFRESH_COMMAND"] = f"{executable} refresh"
     _stage_harness("claude", out_dir, flags, values)
 

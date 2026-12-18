@@ -13,7 +13,6 @@ sections:
 - `## Decisions`: choices made in this session.
 - `## Environment`: active tools, flags, and constraints.
 - `## How To`: commands and techniques that worked.
-- `## Frequent Files` and `## Recent`: automatically maintained activity.
 
 Session context helps continuation. Durable project decisions and repository
 architecture belong in their canonical record files.

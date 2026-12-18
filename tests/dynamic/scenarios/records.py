@@ -7,6 +7,12 @@ def run(env) -> None:
     from owrap.ctx.context import set_key_locations, split_key_locations
 
     window, parent = env.start()
+    result = env.owrap("start", "project", "demo", window="second-window")
+    env.check(
+        "starting the project again attaches to its session",
+        env.exported(result.out) == parent, result.out,
+    )
+    env.owrap("attach", parent, window=window)
     env.owrap("add", "todo", "demo", "ship the demo", window=window)
     result = env.owrap("get", "todo", "demo", window=window)
     env.check("added goal is listed", "ship the demo" in result.out, result.out)

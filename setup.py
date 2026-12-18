@@ -21,7 +21,10 @@ def main() -> int:
     destination = install_shims(root, sys.executable, Path.home())
     print(f"Installed {len(SHIMS)} launchers in {destination}")
     if shutil.which("opencode") is None:
-        print("opencode is unavailable; runner commands need it on PATH.")
+        print(
+            "opencode is unavailable: context will not update by itself "
+            "(use --mctx/--mpctx) and runner commands are off."
+        )
     if is_development(root):
         print(f"Development runtime: {root / 'files' / 'state'}")
     else:

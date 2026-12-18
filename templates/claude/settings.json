@@ -14,6 +14,15 @@
             "timeout": 20
           }
         ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "{{REMIND_COMMAND}}",
+            "timeout": 15
+          }
+        ]
       }
     ],
     "PreCompact": [
@@ -23,6 +32,17 @@
           {
             "type": "command",
             "command": "{{CTX_COMMAND}}",
+            "timeout": 15
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "{{REMIND_COMMAND}}",
             "timeout": 15
           }
         ]

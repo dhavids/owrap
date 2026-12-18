@@ -96,7 +96,10 @@ class Setup(Op):
                 self._fail(f"workspace '{ws}' is not a directory.")
             workspace = str(ws)
         else:
-            self._fail("positional <path> required, or --name <n> --workspace <path>.")
+            self._fail(
+                "positional <path> required (`.` for the current directory), "
+                "or --name <n> --workspace <path>."
+            )
         return workspace, project_name
 
     def _resolve_docs_root(self, workspace, docs_root, project_name) -> tuple:

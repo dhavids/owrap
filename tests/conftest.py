@@ -191,6 +191,4 @@ def mock_manager(tmp_path):
     manager.register_task = MagicMock()
     manager.complete_task = MagicMock()
     manager.build_context_summary = MagicMock(return_value="")
-    manager.append_context_recent = MagicMock()
-    manager.update_frequent_files = MagicMock()
     return manager

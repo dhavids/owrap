@@ -9,7 +9,6 @@ from ..utils.parser.sections import extract_section, replace_section
 SECTIONS = (
     "## Focus", "## Active Plan", "## Key Locations", "### Read Now",
     "### Note", "## Decisions", "## Environment", "## How To",
-    "## Frequent Files", "## Recent",
 )
 
 SECTION_LINE_CAPS = {
@@ -21,8 +20,6 @@ SECTION_LINE_CAPS = {
     "## Decisions": 7,
     "## Environment": 3,
     "## How To": 3,
-    "## Frequent Files": 5,
-    "## Recent": 5,
 }
 
 

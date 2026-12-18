@@ -56,3 +56,27 @@ def test_write_atomic_creates_a_brand_new_file(tmp_path):
     write_atomic(path, "42")
 
     assert path.read_text() == "42"
+
+
+def test_mirror_tree_copies_updates_and_drops(tmp_path):
+    from owrap.utils.io.atomic import mirror_tree
+
+    source = tmp_path / "source"
+    dest = tmp_path / "dest"
+    (source / "a").mkdir(parents=True)
+    (source / ".git").mkdir()
+    (source / ".git" / "x").write_text("git")
+    (source / "a" / "one.md").write_text("one")
+    (source / "two.md").write_text("two")
+
+    assert mirror_tree(source, dest) == 2
+    assert mirror_tree(source, dest) == 0
+    assert not (dest / ".git").exists()
+
+    (source / "two.md").write_text("two changed")
+    (source / "a" / "one.md").unlink()
+    (source / "a").rmdir()
+
+    assert mirror_tree(source, dest) == 2
+    assert (dest / "two.md").read_text() == "two changed"
+    assert not (dest / "a").exists()

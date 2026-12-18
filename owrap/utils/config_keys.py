@@ -25,6 +25,8 @@ RANGES = {
     "ctx_start": FRACTION, "pctx_start": FRACTION, "decision_notice": FRACTION,
     "decision_escalate": FRACTION, "decision_target": FRACTION,
     "ctx_limit_chars": (1000, 10_000_000), "decision_limit": (5, 10_000),
+    "inject_decisions": (0, 50), "inject_readnow": (0, 50),
+    "inject_notes": (0, 50), "inject_frequent": (0, 50),
 }
 # Pairs that must stay in order: the first below the second
 ORDER = (
@@ -81,6 +83,18 @@ CONFIG_ROWS = (
     # Descriptions below are built from code constants
     (("ctx_check_interval_s",), "float", None),
     (("stale_detach_check_interval_s",), "float", None),
+    (("pending_check_interval_s",), "float",
+     "Seconds between the daemon's refreshes of each attached window's "
+     "pending-transcript size while opencode is down, which the reminder "
+     "hook reads. The hook measures it itself when none is saved."),
+    (("housekeeping_interval_s",), "float",
+     "Seconds between the daemon's sweeps that trash bare sessions and "
+     "remove session folders no session file owns. These no longer run "
+     "inside `owrap refresh`."),
+    (("docs_copy_interval_s",), "float",
+     "Seconds between the daemon's refreshes of the local `.docs` copy of "
+     "each workspace's docs root, which another machine can read. Also "
+     "refreshed after every record update."),
     (("runner_model",), "string",
      "Model for regular runner dispatch (`owrap task start`/`owrap "
      "exec start`)."),
@@ -117,8 +131,18 @@ CONFIG_ROWS = (
      "Fraction of `decision_limit` at which the prune is called urgent."),
     (("decision_target",), "float",
      "Fraction of `decision_limit` a prune ends at or below."),
+    (("inject_decisions",), "int",
+     "Newest context decisions printed by refresh and after compaction; "
+     "0 prints none."),
+    (("inject_readnow",), "int",
+     "Read Now files printed by refresh and after compaction; 0 prints none."),
+    (("inject_notes",), "int",
+     "Newest Note files printed by refresh and after compaction; 0 prints "
+     "none."),
+    (("inject_frequent",), "int",
+     "Most worked-on files printed by refresh and after compaction, ranked "
+     "from the transcript; 0 prints none."),
 )
-
 
 
 def defaults() -> dict:

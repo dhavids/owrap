@@ -19,6 +19,7 @@ def _attached_window(monkeypatch, tmp_path, transcript_name="transcript.jsonl"):
         "owrap_context_manager_enabled": True,
     })
     monkeypatch.setattr(dispatch, "get_workspace_path", lambda: tmp_path)
+    monkeypatch.setattr(dispatch, "opencode_installed", lambda: True)
     monkeypatch.setattr(dispatch, "claude_transcript_path", lambda ccsid, ws: transcript)
     monkeypatch.setattr(dispatch, "codex_transcript_path", lambda cid: None)
     # These tests exercise job-tracking, not the size gate -- keep it open.
@@ -525,3 +526,126 @@ def test_pending_excerpt_len_zero_with_no_new_content(monkeypatch):
     monkeypatch.setattr(dispatch.state, "load_touched_entries", lambda *a: [])
 
     assert dispatch._pending_excerpt_len("sid", "ccsid", [old_line], "claude") == 0
+
+
+def test_missing_opencode_reads_as_down_and_skips_the_sweep(monkeypatch, tmp_path):
+    _attached_window(monkeypatch, tmp_path)
+    monkeypatch.setattr(dispatch, "opencode_installed", lambda: False)
+    monkeypatch.setattr(
+        dispatch, "all_attached_ccsid_pairs",
+        lambda: (_ for _ in ()).throw(AssertionError("swept")),
+    )
+
+    assert dispatch.read_opencode_status_detail()["reason"] == "not_installed"
+    dispatch.check_all_attached()
+
+
+def _reminder_window(monkeypatch, tmp_path, lengths):
+    transcript = tmp_path / "t.jsonl"
+    transcript.write_text("{}\n")
+    window = {}
+    monkeypatch.setattr(dispatch, "read_opencode_status", lambda: "down")
+    monkeypatch.setattr(dispatch, "owrap_sid_for_ccsid", lambda ccsid: "sid1")
+    monkeypatch.setattr(dispatch.state, "read_window_state", lambda s, c: dict(window))
+    monkeypatch.setattr(
+        dispatch.state, "update_window_state",
+        lambda s, c, **fields: window.update(fields),
+    )
+    monkeypatch.setattr(dispatch, "pending_lengths", lambda *a: lengths)
+    return {"session_id": "ccsid1", "transcript_path": str(transcript)}
+
+
+def test_reminder_names_the_manual_flag_once_per_interval(monkeypatch, tmp_path):
+    big = {"ctx": 0, "pctx": 10**9}
+    hook = _reminder_window(monkeypatch, tmp_path, big)
+
+    first = dispatch.reminder_text(hook)
+
+    assert "--mpctx" in first and first.startswith("#DO NOW")
+    assert dispatch.reminder_text(hook) == ""
+
+
+def test_reminder_is_silent_when_opencode_is_up_or_nothing_is_pending(
+    monkeypatch, tmp_path,
+):
+    hook = _reminder_window(monkeypatch, tmp_path, {"ctx": 0, "pctx": 0})
+    assert dispatch.reminder_text(hook) == ""
+
+    hook = _reminder_window(monkeypatch, tmp_path, {"ctx": 10**9, "pctx": 0})
+    monkeypatch.setattr(dispatch, "read_opencode_status", lambda: "up")
+    assert dispatch.reminder_text(hook) == ""
+
+
+def _pending_window(monkeypatch, tmp_path):
+    transcript = tmp_path / "t.jsonl"
+    transcript.write_text("{}\n")
+    window = {"transcript_cursor_ns": 5}
+    measured = []
+    monkeypatch.setattr(dispatch.state, "read_window_state", lambda s, c: dict(window))
+    monkeypatch.setattr(
+        dispatch.state, "update_window_state",
+        lambda s, c, **fields: window.update(fields),
+    )
+    monkeypatch.setattr(dispatch, "_window_lines", lambda *a: measured.append(1) or [])
+    monkeypatch.setattr(dispatch, "_pending_excerpt_len", lambda *a: 7)
+    return transcript, window, measured
+
+
+def test_pending_lengths_reuse_the_saved_result_until_something_changes(
+    monkeypatch, tmp_path,
+):
+    transcript, window, measured = _pending_window(monkeypatch, tmp_path)
+
+    assert dispatch.pending_lengths("sid1", "w1", transcript) == {"ctx": 7, "pctx": 7}
+    dispatch.pending_lengths("sid1", "w1", transcript)
+    assert len(measured) == 1
+
+    transcript.write_text("{}\n{}\n")
+    dispatch.pending_lengths("sid1", "w1", transcript)
+    assert len(measured) == 2
+
+    window["transcript_cursor_ns"] = 9
+    dispatch.pending_lengths("sid1", "w1", transcript)
+    assert len(measured) == 3
+
+
+def test_job_index_serves_reads_without_scanning_job_folders(monkeypatch):
+    job_dir = context_jobs.create("sid9", "win9", "auto ctx")
+    context_jobs.update(job_dir, status="running", pid=1)
+    monkeypatch.setattr(
+        context_jobs, "_load_all",
+        lambda session_id: (_ for _ in ()).throw(AssertionError("scanned")),
+    )
+
+    assert [j["job_id"] for j in context_jobs.recent("sid9", limit=0)] == [job_dir.name]
+    assert context_jobs.window_busy("sid9", "win9")
+
+    context_jobs.finish(job_dir, 0)
+
+    assert not context_jobs.window_busy("sid9", "win9")
+    assert context_jobs.recent("sid9")[0]["status"] == "succeeded"
+
+
+def test_job_index_is_rebuilt_from_folders_when_missing():
+    job_dir = context_jobs.create("sid8", "win8", "auto ctx")
+    context_jobs._index_path().unlink()
+
+    assert [j["job_id"] for j in context_jobs.recent("sid8")] == [job_dir.name]
+    assert context_jobs._index_path().exists()
+
+
+def test_check_pending_measures_attached_windows_only_while_opencode_is_down(
+    monkeypatch, tmp_path,
+):
+    transcript = _attached_window(monkeypatch, tmp_path)
+    monkeypatch.setattr(dispatch, "all_attached_ccsid_pairs", lambda: [("w1", "sid1")])
+    seen = []
+    monkeypatch.setattr(dispatch, "pending_lengths", lambda *a: seen.append(a[:2]))
+    monkeypatch.setattr(dispatch, "read_opencode_status", lambda: "up")
+
+    dispatch.check_pending()
+    assert seen == []
+
+    monkeypatch.setattr(dispatch, "read_opencode_status", lambda: "down")
+    dispatch.check_pending()
+    assert seen == [("sid1", "w1")] and transcript.exists()

@@ -70,7 +70,7 @@ servers past `idle_shutdown_s`.
 | Command | Effect |
 |---|---|
 | `owrap start / stop / restart daemon` | Manage the background daemon process directly |
-| `owrap get daemon` | Report whether the daemon is running (and its pid) |
+| `owrap get daemon` | Report whether the daemon is running (pid and active jobs) |
 | `owrap kill daemon` | Kill all running tasks, pool servers, and the daemon itself (optionally scoped to one session) |
 | `owrap clean daemon` | Remove stale session/context/server-log files |
 <!-- END GENERATED: workflow tables -->
@@ -118,6 +118,8 @@ completion, with no other change.
 | `daemon_interval_s` | float | `10` | Seconds between daemon pool-lifecycle checks. |
 | `ctx_check_interval_s` | float | `900` | Seconds between the daemon's background checks for an attached window's unprocessed transcript diff -- an auto-dispatch still only fires once the excerpt clears `CTX_MIN_CHARS` (20k) and this window's own 5-min cooldown, and otherwise follows a 15m/1h/2h schedule that cycles back to 15m after repeated opencode-down failures. |
 | `stale_detach_check_interval_s` | float | `86400` | Seconds between the daemon's sweeps for an attached window gone stale -- idle, or transcript-less, for `STALE_WINDOW_DAYS` (7 days). Only detaches the pointer; the session itself re-attaches normally later. |
+| `housekeeping_interval_s` | float | `60` | Seconds between the daemon's sweeps that trash bare sessions and remove session folders no session file owns. These no longer run inside `owrap refresh`. |
+| `docs_copy_interval_s` | float | `60` | Seconds between the daemon's refreshes of the local `.docs` copy of each workspace's docs root, which another machine can read. Also refreshed after every record update. |
 | `runner_model` | string | — | Model for regular runner dispatch (`owrap task start`/`owrap exec start`). |
 | `context_manager_model` | string | — | Model for context-manager tasks (Update Context/Update Protocol dispatch). |
 | `context_fallback_model` | string | — | Fallback model when `context_manager_model` isn't set. |
@@ -133,6 +135,10 @@ completion, with no other change.
 | `decision_notice` | float | `0.7` | Fraction of `decision_limit` at which a prune is suggested. |
 | `decision_escalate` | float | `0.8` | Fraction of `decision_limit` at which the prune is called urgent. |
 | `decision_target` | float | `0.5` | Fraction of `decision_limit` a prune ends at or below. |
+| `inject_decisions` | int | `5` | Newest context decisions printed by refresh and after compaction; 0 prints none. |
+| `inject_readnow` | int | `3` | Read Now files printed by refresh and after compaction; 0 prints none. |
+| `inject_notes` | int | `5` | Newest Note files printed by refresh and after compaction; 0 prints none. |
+| `inject_frequent` | int | `5` | Most worked-on files printed by refresh and after compaction, ranked from the transcript; 0 prints none. |
 <!-- END GENERATED: config table -->
 
 
@@ -194,7 +200,7 @@ when its content needs correction.
 |---|---|---|
 | `start` | `` | `owrap start ctx` |
 | `template` | `[subproject]` | `owrap template ctx` |
-| `get` | `[template [subproject]|transcript|hook]` | `owrap get ctx` |
+| `get` | `[template [subproject]|transcript|hook|remind]` | `owrap get ctx` |
 | `done` | `[--error <reason>] [--force]` | `owrap done ctx` |
 | `add` | `<path> [path...] [--note <text>]` | `owrap add ctx owrap` |
 | `wait` | `<job_id> [<timeout>]` | `owrap wait ctx 7f67b3760d` |

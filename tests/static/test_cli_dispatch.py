@@ -7,9 +7,11 @@ concrete kind's behavior.
 import pytest
 
 import owrap.cli as cli_module
+import owrap.kind as kind_module
 from owrap.actions import Actions
 from owrap.cli import main
 from owrap.kind.dispatch import Dispatch
+from owrap.utils.log import rtlog
 
 
 @pytest.fixture(autouse=True)
@@ -19,8 +21,8 @@ def toy_registry(monkeypatch):
         "daemon": _ToyDaemon, "sync": _ToyWithDo, "model": _ToyWithoutDo,
         "read": _ToyDispatch, "self": _ToySelf,
     }
-    monkeypatch.setattr(cli_module, "KIND_REGISTRY", registry)
-    monkeypatch.setattr(cli_module, "KIND_ALIASES", {"m": "model"})
+    monkeypatch.setattr(kind_module, "KIND_REGISTRY", registry)
+    monkeypatch.setattr(kind_module, "KIND_ALIASES", {"m": "model"})
     return registry
 
 
@@ -173,7 +175,7 @@ def test_unlogged_cmd_skips_rtlog_entirely(monkeypatch, capsys, toy_registry):
     monkeypatch.setattr(cli_module, "UNLOGGED_CMDS", ("sync do",))
     logged = []
     monkeypatch.setattr(
-        cli_module.rtlog, "log", lambda event, **fields: logged.append(event),
+        rtlog, "log", lambda event, **fields: logged.append(event),
     )
 
     main(["sync"])
@@ -185,7 +187,7 @@ def test_unlogged_cmd_skips_rtlog_entirely(monkeypatch, capsys, toy_registry):
 def test_logged_cmd_still_reaches_rtlog(monkeypatch, capsys, toy_registry):
     logged = []
     monkeypatch.setattr(
-        cli_module.rtlog, "log", lambda event, **fields: logged.append(event),
+        rtlog, "log", lambda event, **fields: logged.append(event),
     )
 
     main(["sync"])

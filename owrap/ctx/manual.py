@@ -10,7 +10,7 @@ from . import state
 from .dispatch import read_opencode_status_detail
 from .excerpt import (
     extract_codex_excerpt_lines, extract_excerpt_lines, last_attach_ts_ns,
-    latest_event_ns,
+    latest_event_ns, read_after, read_end,
 )
 from .origin import branch_origin, missing_tags, next_tags
 from .records import apply_record_output, bullet_key, validate_output
@@ -84,8 +84,11 @@ def write_transcript(
     if transcript is None or not transcript.exists():
         target.write_text("(no transcript found)")
         return {"chars": 0, "dropped": 0, "ceiling": None}
-    lines = transcript.read_text().splitlines()
     counters = state.read_window_state(owrap_sid, ccsid)
+    lines = read_after(
+        transcript,
+        min(state.mark_ns(counters, "ctx"), state.mark_ns(counters, "pctx")),
+    )
     mark = max(
         state.mark_ns(counters, mode), last_attach_ts_ns(lines, owrap_sid),
     )
@@ -93,6 +96,7 @@ def write_transcript(
         extract_codex_excerpt_lines(lines, mark) if source == "codex"
         else extract_excerpt_lines(lines, mark)
     )
+    state.record_files(owrap_sid, lines)
     texts += [
         f"[Touched] {e['path']}" + (f" — {e['note']}" if e.get("note") else "")
         for e in state.load_touched_entries(owrap_sid, ccsid)
@@ -266,7 +270,7 @@ def done(error: str = None, force: bool = False) -> None:
             else claude_transcript_path(ccsid, get_workspace_path())
         )
         if transcript is not None and transcript.exists():
-            ceiling = latest_event_ns(transcript.read_text().splitlines())
+            ceiling = latest_event_ns(read_end(transcript))
     if ceiling is not None:
         state.advance_marks(window_state, mode, ceiling, by="planner")
         state.write_window_state(owrap_sid, window_state, ccsid)

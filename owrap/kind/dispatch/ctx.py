@@ -1,12 +1,15 @@
 import argparse
 import os
+import json
 import sys
 from pathlib import Path
 
 from . import Dispatch
 from ...actions.run.wait import Wait
 from ...ctx import manual
-from ...ctx.dispatch import hook_run, run, run_manual, wait_for_job
+from ...ctx.dispatch import (
+    hook_run, reminder_text, run, run_manual, wait_for_job,
+)
 from ...ctx.state import (
     ctx_dispatch_status, format_last_dispatch, queue_touched_paths,
 )
@@ -48,7 +51,7 @@ class Ctx(Dispatch, Wait):
             "examples": ["", "docs"],
         },
         "get": {
-            "usage": "[template [subproject]|transcript|hook]",
+            "usage": "[template [subproject]|transcript|hook|remind]",
             "args": [
                 ("transcript", "write transcript.txt (since the ctx mark) "
                                "next to context.md and print its path"),
@@ -56,6 +59,9 @@ class Ctx(Dispatch, Wait):
                              "opencode-down fallback instructions"),
                 ("hook", "Harness's PreCompact hook entry point -- "
                          "reads hook payload JSON from stdin, plumbing only"),
+                ("remind", "Harness's prompt hook entry point -- prints a "
+                           "reminder to update by hand when opencode is "
+                           "unavailable, plumbing only"),
             ],
             "examples": ["", "template", "template docs"],
         },
@@ -140,6 +146,8 @@ class Ctx(Dispatch, Wait):
             manual.get_transcript("ctx")
         elif what == "hook":
             self._hook()
+        elif what == "remind":
+            self._remind()
         else:
             self._usage("get")
 
@@ -156,6 +164,24 @@ class Ctx(Dispatch, Wait):
         except Exception:
             pass
         print("{}")
+
+    def _remind(self) -> None:
+        """
+        Run the prompt and tool hook: print a reminder to update context
+        by hand when one is due, never failing the call.
+        """
+        try:
+            hook_data = json.load(sys.stdin)
+            text = reminder_text(hook_data)
+        except Exception:
+            return
+        if text and hook_data.get("hook_event_name") == "PreToolUse":
+            # Plain stdout is only read as context on a prompt hook.
+            print(json.dumps({"hookSpecificOutput": {
+                "hookEventName": "PreToolUse", "additionalContext": text,
+            }}))
+        elif text:
+            print(text)
 
     def _default_get(self) -> None:
         """

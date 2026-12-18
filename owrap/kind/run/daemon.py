@@ -18,7 +18,7 @@ from ...utils.checkout import is_development
 from ...utils.dispatch.auth import export_password
 from ...utils.io.atomic import write_atomic
 from ...utils.io.filelock import file_lock
-from ...utils.log import rtlog
+from ...utils.log import context_jobs, rtlog
 from ...utils.sandbox import enter_dev_sandbox
 from ...utils.paths import (
     DAEMON_LOCK_FILE, DAEMON_PID_FILE, DAEMON_STATE_FILE, DOCS_DIR, OWRAP_ROOT,
@@ -203,7 +203,7 @@ class Daemon(Run):
         },
         "get": {
             "usage": "", "args": [], "examples": [],
-            "purpose": "Report whether the daemon is running (and its pid)",
+            "purpose": "Report whether the daemon is running (pid and active jobs)",
             "group": "server",
         },
         "kill": {
@@ -227,7 +227,7 @@ class Daemon(Run):
         "start": "{status}",
         "stop": "{status}",
         "restart": "{status}",
-        "get": "daemon: running (pid {pid})",
+        "get": "daemon: running (pid {pid}), active jobs: {jobs}",
         "kill": "{message}",
         "clean": "{message}",
     }
@@ -244,6 +244,18 @@ class Daemon(Run):
         (
             "stale_detach", "owrap_context_manager_enabled",
             "stale_detach_check_interval_s", 86400.0, "_check_stale_attachments",
+        ),
+        (
+            "pending", "owrap_context_manager_enabled",
+            "pending_check_interval_s", 10.0, "_check_pending",
+        ),
+        (
+            "housekeeping", "owrap_context_manager_enabled",
+            "housekeeping_interval_s", 60.0, "_check_housekeeping",
+        ),
+        (
+            "docs_copy", "owrap_context_manager_enabled",
+            "docs_copy_interval_s", 60.0, "_check_docs_copy",
         ),
     )
 
@@ -361,13 +373,14 @@ class Daemon(Run):
 
     def _default_get(self) -> None:
         """
-        Report the daemon's own pid.
+        Report the daemon's own pid and the ids of its active jobs.
         """
         with file_lock(DAEMON_LOCK_FILE):
             pid = Daemon._read_pid()
         if pid is None:
             self._fail("daemon: not running")
-        self._ok("get", pid=pid)
+        active = [job["job_id"] for job in context_jobs.recent(None, limit=0)]
+        self._ok("get", pid=pid, jobs=" ".join(active) or "none")
 
     def _on_start(self) -> dict:
         _kill_other_daemons()
@@ -451,6 +464,11 @@ class Daemon(Run):
         return {"message": message}
 
     def _stop_process(self, timeout: float = 3.0) -> bool:
+        """
+        Send the daemon SIGTERM and wait up to `timeout` seconds for it to
+        exit, then SIGKILL it. The wait happens outside the daemon lock,
+        which the exiting daemon needs to unregister itself.
+        """
         with file_lock(DAEMON_LOCK_FILE):
             pid = Daemon._read_pid()
             if pid is None:
@@ -460,20 +478,21 @@ class Daemon(Run):
             except OSError:
                 DAEMON_PID_FILE.unlink(missing_ok=True)
                 return False
-            deadline = time.time() + timeout
-            while time.time() < deadline:
-                try:
-                    os.kill(pid, 0)
-                except OSError:
-                    break
-                time.sleep(0.1)
-            else:
-                try:
-                    os.kill(pid, signal.SIGKILL)
-                except OSError:
-                    pass
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            try:
+                os.kill(pid, 0)
+            except OSError:
+                break
+            time.sleep(0.1)
+        else:
+            try:
+                os.kill(pid, signal.SIGKILL)
+            except OSError:
+                pass
+        with file_lock(DAEMON_LOCK_FILE):
             DAEMON_PID_FILE.unlink(missing_ok=True)
-            return True
+        return True
 
     def _run_worker(self, name: str, check_name: str) -> None:
         """
@@ -495,7 +514,9 @@ class Daemon(Run):
             self.WORKERS
         ):
             # Development daemons never dispatch context updates
-            if development and name == "ctx":
+            if development and name in (
+                "ctx", "docs_copy", "housekeeping", "pending",
+            ):
                 continue
             if not config.get(enabled_key, True):
                 continue
@@ -547,6 +568,7 @@ class Daemon(Run):
         Run the background trigger check for every attached window.
         """
         from ...ctx.dispatch import check_all_attached
+        context_jobs.rebuild_index()
         check_all_attached()
 
     def _check_stale_attachments(self) -> None:
@@ -556,6 +578,28 @@ class Daemon(Run):
         """
         from ...ctx.dispatch import detach_stale_attached
         detach_stale_attached()
+
+    def _check_pending(self) -> None:
+        """
+        Keep the pending-transcript results fresh for the reminder hook.
+        """
+        from ...ctx.dispatch import check_pending
+        check_pending()
+
+    def _check_housekeeping(self) -> None:
+        """
+        Trash bare sessions and orphan session folders.
+        """
+        Manager()._housekeeping()
+
+    def _check_docs_copy(self) -> None:
+        """
+        Refresh the local `.docs` copy of each workspace's docs root.
+        """
+        from ...utils.memory.records import mirror_docs
+        changed = mirror_docs()
+        if changed:
+            rtlog.log("docs.copy", files=changed)
 
     def _kill_running_tasks(self, session_id: str = None) -> tuple:
         killed, pids = 0, []
