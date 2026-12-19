@@ -6,7 +6,7 @@ from ...utils.checkout import is_development
 from ...utils.dispatch.model_catalog import discover_free_model
 from ...utils.paths import (
     BASE_CONFIG_FILE, CONFIGS_DIR, FALLBACK_DIR, OWRAP_HOME, OWRAP_ROOT,
-    project_config_path,
+    caller_path, project_config_path,
 )
 from ...utils.staging import resolve_role_files, stage_all
 
@@ -49,6 +49,7 @@ class Setup(Op):
         planners = planner.split(",") if planner else None
         executors = executor.split(",") if executor else None
         workspace, project_name = self._resolve_setup_target(path, name, workspace)
+        self._check_not_checkout(Path(workspace))
         record_root, cfg_path, cfg = self._resolve_docs_root(
             workspace, docs_root, project_name,
         )
@@ -84,14 +85,14 @@ class Setup(Op):
         if path:
             if workspace:
                 self._fail("use either <path> or --workspace, not both.")
-            ws = Path(path).expanduser().resolve()
+            ws = caller_path(path)
             if not ws.is_dir():
                 self._fail(f"workspace path '{ws}' is not a directory.")
             workspace = str(ws)
             if project_name is None:
                 project_name = ws.name
         elif project_name and workspace:
-            ws = Path(workspace).expanduser().resolve()
+            ws = caller_path(workspace)
             if not ws.is_dir():
                 self._fail(f"workspace '{ws}' is not a directory.")
             workspace = str(ws)
@@ -105,7 +106,7 @@ class Setup(Op):
     def _resolve_docs_root(self, workspace, docs_root, project_name) -> tuple:
         ws = Path(workspace)
         record_root = (
-            Path(docs_root).expanduser().resolve() if docs_root
+            caller_path(docs_root) if docs_root
             else ws / "docs" / "research"
         )
         cfg_path = project_config_path(project_name)
@@ -115,6 +116,13 @@ class Setup(Op):
             record_root = Path(configured_root).expanduser().resolve()
         self._check_dev_paths(ws, record_root, cfg_path)
         return record_root, cfg_path, cfg
+
+    def _check_not_checkout(self, workspace: Path) -> None:
+        if not is_development(OWRAP_ROOT) and workspace.is_relative_to(OWRAP_ROOT):
+            self._fail(
+                f"workspace '{workspace}' is inside the owrap checkout "
+                f"({OWRAP_ROOT}); pass the directory your projects live in."
+            )
 
     def _check_dev_paths(
         self, workspace: Path, docs_root: Path, config_path: Path,

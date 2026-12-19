@@ -9,6 +9,16 @@ OWRAP_ROOT = Path(__file__).resolve().parents[2]
 OWRAP_HOME_POINTER_FILE = Path.home() / ".owrap_home"
 
 
+def caller_path(value: str) -> Path:
+    """
+    Resolve a path the user typed against the directory they ran owrap
+    from, which the launcher passes as `OWRAP_CALLER_CWD`.
+    """
+    path = Path(value).expanduser()
+    base = os.environ.get("OWRAP_CALLER_CWD", "").strip()
+    return (Path(base) / path if base else path).resolve()
+
+
 _env_home = os.environ.get("OWRAP_HOME", "").strip()
 if is_development(OWRAP_ROOT):
     dev_files = (OWRAP_ROOT / "files").resolve()

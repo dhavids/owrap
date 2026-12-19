@@ -43,7 +43,11 @@ _resolve_owrap_session() {
 _resolve_owrap_session
 
 tmpout=$(mktemp)
-(cd "<OWRAP_ROOT>" && <PYTHON> -m owrap.cli "$@") 2>&1 | tee "$tmpout"
+caller_cwd="$PWD"
+(
+  cd "<OWRAP_ROOT>" &&
+  OWRAP_CALLER_CWD="$caller_cwd" <PYTHON> -m owrap.cli "$@"
+) 2>&1 | tee "$tmpout"
 exit_code=${PIPESTATUS[0]}
 new_sid=$(grep "^__OWRAP_EXPORT__ SESSION_ID=" "$tmpout" | tail -n1 | sed 's|^__OWRAP_EXPORT__ SESSION_ID=||')
 rm -f "$tmpout"

@@ -48,9 +48,12 @@ file covers only install and setup.
 ```bash
 git clone https://github.com/dhavids/owrap.git
 cd owrap
-python3 -m pip install PyYAML
 python3 setup.py     # installs the owrap launcher for this checkout
 ```
+
+Install PyYAML first if it is missing (`python3 -c "import yaml"` checks). On
+Linux, where `pip` may refuse to install into the system Python, use
+`sudo apt install python3-yaml`.
 
 This installs the `owrap` launcher to `~/bin`. After a code update, run
 `python3 update.py` to refresh it, and restart any running owrap processes
