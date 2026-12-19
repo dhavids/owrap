@@ -9,9 +9,12 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
+from ..io.atomic import mirror_tree
 from ..io.filelock import file_lock
 from ..parser.sections import extract_section, replace_section
-from ..paths import _read_config, get_workspace_config
+from ..paths import (
+    CONFIGS_DIR, DOCS_COPY_DIR, _read_config, get_workspace_config,
+)
 
 _SLUG = re.compile(r"[a-z0-9][a-z0-9-]*\Z")
 
@@ -52,6 +55,24 @@ def docs_root(workspace: str = "") -> Path:
     if not root:
         raise ValueError("docs_root not configured")
     return Path(root)
+
+
+def mirror_docs() -> int:
+    """
+    Copy each workspace's docs root into `.docs/<workspace>` in the owrap
+    home, for another machine to read, and return the files changed.
+    """
+    changed = 0
+    seen = set()
+    for config_file in sorted(CONFIGS_DIR.glob("*.json")):
+        name = config_file.stem
+        root = get_workspace_config(name).get("docs_root")
+        if name == "base" or not root or root in seen:
+            continue
+        seen.add(root)
+        if Path(root).is_dir():
+            changed += mirror_tree(Path(root), DOCS_COPY_DIR / name)
+    return changed
 
 
 def _slug(value: str, label: str) -> str:
@@ -210,6 +231,22 @@ def session_repositories(session: dict) -> tuple[str, ...]:
     if not isinstance(values, list):
         return ()
     return tuple(value for value in values if isinstance(value, str))
+
+
+def repository_checkouts(
+    repository_ids: tuple, workspace: str,
+) -> list[Path]:
+    """
+    Return the existing checkout directories of the given repositories.
+    """
+    root = docs_root(workspace)
+    checkouts = []
+    for repo_id in repository_ids:
+        path = root / "repositories" / repo_id / f"{repo_id}.yaml"
+        value = _record(path, "repository", repo_id).get("checkout", "")
+        if isinstance(value, str) and value and Path(value).is_dir():
+            checkouts.append(Path(value))
+    return checkouts
 
 
 def touched_repository_paths(

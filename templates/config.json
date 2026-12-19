@@ -16,6 +16,9 @@
     "daemon_interval_s": 10,
     "ctx_check_interval_s": 900,
     "stale_detach_check_interval_s": 86400,
+    "docs_copy_interval_s": 60,
+    "housekeeping_interval_s": 60,
+    "pending_check_interval_s": 10,
     "daemon_default_model": "opencode/deepseek-v4-flash-free",
     "runner_model": "opencode/deepseek-v4-flash-free",
     "context_manager_model": "opencode/deepseek-v4-flash-free",
@@ -29,5 +32,16 @@
     "expected_duration_read": 4,
     "expected_duration_task": 6,
     "expected_duration_exec": 30,
-    "max_requests_per_server": 10
+    "max_requests_per_server": 10,
+    "ctx_limit_chars": 100000,
+    "ctx_start": 0.2,
+    "pctx_start": 0.6,
+    "decision_limit": 50,
+    "decision_notice": 0.7,
+    "decision_escalate": 0.8,
+    "decision_target": 0.5,
+    "inject_decisions": 5,
+    "inject_readnow": 3,
+    "inject_notes": 5,
+    "inject_frequent": 5
 }

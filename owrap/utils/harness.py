@@ -24,7 +24,7 @@ def _owrap_hook(hook: dict) -> bool:
         and Path(parts[0]).name == "owrap"
         and (
             parts[1] in {"p", "ctx-hook"}
-            or parts[1:4] == ["ctx", "get", "hook"]
+            or parts[1:4] in (["ctx", "get", "hook"], ["ctx", "get", "remind"])
         )
     )
 

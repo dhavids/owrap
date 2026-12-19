@@ -18,9 +18,10 @@ from ..utils.session.resolver import (
     session_file as _sf, ccsid_pointer, _write as _sr_write,
     BY_CCSID_DIR, BY_OPENCODE_RUN_ID_DIR,
     BY_CODEX_SESSION_ID_DIR, codex_session_id_pointer,
-    list_sessions, _parse, mint_session_id,
+    list_sessions, _parse, mint_session_id, project_sessions, taken_message,
     opencode_run_id_pointer, _clear_anchor, set_session_identity,
 )
+from ..utils.session.resolver import attach as _attach_pointer
 from ..utils.log.retention import prune_server_logs
 from ..utils.memory.records import ensure_project_exists, resolve_memory_target
 from .orientation import print_orientation
@@ -79,6 +80,32 @@ def _mint_from(old_sid, parent_sid=None):
     return new_sid, new_path
 
 
+def _start_session(project_id):
+    """
+    Resolve the session `start` runs in: this window's own if it is
+    on `project_id`, else the project's one existing session, else a
+    new one. Exits if several sessions already target the project.
+    """
+    session_id, session_path, _ = resolve(mode="lookup")
+    held = _parse(session_path) if session_id else {}
+    if project_id and held.get("project_id") != project_id:
+        matches = project_sessions(project_id)
+        if len(matches) > 1:
+            print(f"Error: {taken_message(project_id, matches)}", file=sys.stderr)
+            sys.exit(2)
+        if matches:
+            _attach_pointer(matches[0])
+            print(f"Attached to the existing session {matches[0]} for '{project_id}'.")
+            return matches[0], _sf(matches[0])
+    if session_id is None:
+        return resolve(mode="start")[:2]
+    if project_id and held.get("project_id") != project_id and (
+        held.get("project_id") or held.get("repository_id")
+    ):
+        return _mint_from(session_id)
+    return session_id, session_path
+
+
 def start(
     manager, logger=None, shell_pid=None, session_file=None, project_name=None,
     session_id=None, subproject_name=None, project_id=None, subproject_id=None,
@@ -130,13 +157,7 @@ def start(
                 codex_session_id_pointer(cid).write_text(session_id)
             session_path = sf_path
     else:
-        session_id, session_path, source = resolve(mode="start")
-        if source != "minted" and project_id:
-            existing = _parse(session_path)
-            if (
-                existing.get("project_id") or existing.get("repository_id")
-            ) and existing.get("project_id") != project_id:
-                session_id, session_path = _mint_from(session_id)
+        session_id, session_path = _start_session(project_id)
 
     base = _read_config()
     workspace_name = base.get("default_workspace", "")
@@ -228,7 +249,6 @@ def start(
 
     manager.session_id = session_id
     manager.create_context()
-    manager._housekeeping()
     if runner_enabled:
         manager.refresh_context_plan(plan_path)
     manager.start_watchdog()
@@ -305,6 +325,10 @@ def refresh(
                 return
 
     if project_name is not None and project_name != existing_project_name:
+        others = [sid for sid in project_sessions(project_name) if sid != session_id]
+        if others:
+            print(f"Error: {taken_message(project_name, others)}", file=sys.stderr)
+            sys.exit(2)
         if data.get("target_kind") == "repository":
             print(
                 "Error: a repository-only session cannot also name a "
@@ -340,7 +364,6 @@ def refresh(
 
     manager.session_id = session_id
     manager.create_context()
-    manager._housekeeping()
 
     plan_path = get_plan_path(session_id)
     input_path = session_input(session_id)

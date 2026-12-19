@@ -1,11 +1,8 @@
 import sys
+import textwrap
 import time
 
-from .actions import Actions, dispatch
-from .kind import ACTION_REGISTRY, KIND_ALIASES, KIND_REGISTRY
-from .kind.dispatch import Dispatch
-from .utils.log import rtlog
-from .utils.parser.text import oneline
+from .utils.sandbox import enter_dev_sandbox
 
 GLOBAL_BOOL_FLAGS = ("-a", "--allow-all")
 GLOBAL_VALUE_FLAGS = ("--shell-pid",)
@@ -40,6 +37,8 @@ def _resolve_kind_first(argv):
     `argv` unchanged if it already starts with a kind. Returns
     `None` if `argv[0]` resolves to neither.
     """
+    from .kind import ACTION_REGISTRY, KIND_ALIASES, KIND_REGISTRY
+
     token = argv[0]
     kinds = ACTION_REGISTRY.get(token, [])
     # A second token naming an owning kind settles token being both (e.g. update).
@@ -72,6 +71,8 @@ def _print_action_kinds(action):
     purpose (or argument shape if it has none) -- the help for a bare
     action word like `owrap get -h`.
     """
+    from .kind import ACTION_REGISTRY, KIND_REGISTRY
+
     print(f"Usage: owrap {action} <kind> [args...]\n")
     for kind in ACTION_REGISTRY[action]:
         spec = getattr(KIND_REGISTRY[kind], "usage", {}).get(action, {})
@@ -80,6 +81,45 @@ def _print_action_kinds(action):
             summary = summary[:67] + "..."
         print(f"  {kind:<10} {summary}".rstrip())
     print(f"\nPer-kind syntax: owrap {action} <kind> -h")
+
+
+def _print_overview():
+    """
+    List every action with the kinds that accept it, and the ways to
+    get more detail.
+    """
+    from .kind import ACTION_REGISTRY, KIND_ALIASES
+
+    print("Usage: owrap <action> <kind> [args...]\n")
+    print("Actions, with the kinds that accept each:")
+    for action, kinds in sorted(ACTION_REGISTRY.items()):
+        body = textwrap.fill(
+            ", ".join(kinds), width=76, subsequent_indent=" " * 14,
+        )
+        print(f"  {action:<10}  {body}")
+    aliases = ", ".join(f"{short} = {kind}" for short, kind in KIND_ALIASES.items())
+    print(f"\nKind shortcuts: {aliases}")
+    print("\nMore detail:")
+    print("  owrap <action> -h          kinds accepting that action")
+    print("  owrap <action> <kind> -h   syntax and examples")
+
+
+def _permit_hook_workspace(argv):
+    """
+    Return `(True, workspace)` if `argv` is the bare permission hook
+    (`p`, `p do`, either with an optional workspace), else
+    `(False, None)`.
+    """
+    if not argv or argv[0] not in ("p", "permit"):
+        return False, None
+    rest = argv[1:]
+    if rest[:1] == ["do"]:
+        rest = rest[1:]
+    elif rest[:1] and rest[0] in ("set", "get"):
+        return False, None
+    if len(rest) > 1:
+        return False, None
+    return True, (rest[0] if rest else None)
 
 
 def main(argv=None):
@@ -94,12 +134,32 @@ def main(argv=None):
     rtlog as `cmd.start`/`cmd.end`, except `UNLOGGED_CMDS`.
     """
     raw_argv = sys.argv[1:] if argv is None else argv
+    if raw_argv and raw_argv[0] == "complete":
+        from .utils.complete import candidates
+        print("\n".join(candidates(list(raw_argv[1:]))))
+        return
     argv = _strip_global_flags(raw_argv)
     help_requested = any(token in HELP_FLAGS for token in argv)
     argv = [token for token in argv if token not in HELP_FLAGS]
     if not argv:
-        print("Usage: owrap <action> <kind> [args...]")
+        _print_overview()
         sys.exit(0 if help_requested else 2)
+
+    is_hook, hook_workspace = _permit_hook_workspace(argv)
+    if is_hook and not help_requested:
+        from .utils.permit import daemon_alive, run_hook
+        # A dead daemon needs the full path's watchdog tick to revive it.
+        if daemon_alive():
+            run_hook(hook_workspace)
+            return
+
+    # Loaded only now so the permission hook answers without importing the kinds.
+    from .actions import Actions, dispatch
+    from .kind import ACTION_REGISTRY, KIND_ALIASES, KIND_REGISTRY
+    from .kind.dispatch import Dispatch
+    from .utils.dispatch.auth import export_password
+    from .utils.log import rtlog
+    from .utils.parser.text import oneline
 
     token = argv[0]
     is_kind = KIND_ALIASES.get(token, token) in KIND_REGISTRY
@@ -113,6 +173,8 @@ def main(argv=None):
 
     kind = KIND_ALIASES.get(argv[0], argv[0])
     cls = KIND_REGISTRY[kind]
+
+    export_password()
 
     # Watchdog tick: revive a daemon that died non-gracefully.
     if kind != "daemon":
@@ -134,6 +196,8 @@ def main(argv=None):
         if issubclass(cls, Dispatch) and getattr(instance, action, None) is None:
             # Unrecognized action on a Dispatch kind is start's own first argument.
             action, args = "start", [action] + args
+        elif getattr(cls, "bare_args", False) and not hasattr(instance, action):
+            action, args = "do", [action] + args
         if help_requested:
             instance._usage(action)
 
@@ -162,4 +226,5 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
+    enter_dev_sandbox("owrap.cli")
     main()

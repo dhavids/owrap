@@ -25,12 +25,13 @@ modes to the CLI commands and session workflows they use.
 {{IF:RUNNER_ENABLED}}| *(none)* or `--planner` | Design/update the active plan in `{{OWRAP_HOME}}/sessions/<session_id>/exec/plan.md` |
 | `--check` | Review executor work; chain targeted reads; flag violations as `[ ]` TODOs. No code changes. |
 | `--agent` | Plan, then dispatch via `{{BIN_DIR}}/owrap exec start` (≥3 steps) or `{{BIN_DIR}}/owrap task start` (<3); auto-`--check`; loop until `[ ]` items resolved. |
-{{ENDIF}}| `--ctx` | Run `{{BIN_DIR}}/owrap ctx start` to dispatch an Update Context task for this window now. |
-| `--updr [subproject]` | Run `{{BIN_DIR}}/owrap updr start [subproject]` to update the session's project node or selected subproject. |
-| `--uall [subproject]` | Run `{{BIN_DIR}}/owrap updr start [subproject] --ctx` to update records and context together in one dispatch. |
-| `--ctx manual` / `--updr manual` / `--uall manual` (aliases `--uallm`, `--muall`) | Skip the dispatch — run `{{BIN_DIR}}/owrap ctx template` directly, edit the files it lists by hand per its instructions, then `{{BIN_DIR}}/owrap ctx done` (or `{{BIN_DIR}}/owrap updr done`; both finalize the same session) — pass `--error "<reason>"` to record that the manual attempt itself failed instead of succeeding. Use whenever opencode is already known down (`{{BIN_DIR}}/owrap self get opencode`) instead of dispatching into a failure you'd have to fall back from anyway. |
-| `--end` | Check for significant run (see `{{SELF_PATH}}` § Update Protocol) → if yes, run `--updr` first. Then run `{{BIN_DIR}}/owrap stop` (reversible via `{{BIN_DIR}}/owrap session restore <id>`). |
-| `--prune` | Read `{{SELF_PATH}}` § Decision Pruning and follow it to the letter. |
+{{ENDIF}}| `--ctx` | Run `{{BIN_DIR}}/owrap ctx start` to update context.md now from the transcript since the last `ctx` — records do not see it. Auto does this from 20,000 chars of new transcript. |
+| `--pctx [subproject]` | Run `{{BIN_DIR}}/owrap pctx start [subproject]` to update context.md, the project/subproject and the repository records from one transcript — the full update. Auto does this from 60,000 chars of new transcript and at compaction. |
+| `--request ctx` / `--request pctx` | Run `{{BIN_DIR}}/owrap start request <ctx|pctx> [--wait]` to hand the update to the worker when you are busy; it refuses if opencode is not configured or is down, and then you do it by hand. |
+| `--mctx` | The manual `--ctx`: skip the dispatch — run `{{BIN_DIR}}/owrap ctx template`, read the `transcript.txt` it writes next to context.md, write `output.md` there with only the blocks it lists, then run `{{BIN_DIR}}/owrap ctx done`, which merges `output.md` and moves the `ctx` mark. Pass `--error "<reason>"` to record that the manual attempt itself failed. Use whenever opencode is already known down (`{{BIN_DIR}}/owrap self get opencode`). |
+| `--mpctx` | The manual `--pctx`: the same steps with `{{BIN_DIR}}/owrap pctx template` and `{{BIN_DIR}}/owrap pctx done`, writing the Project and Repository blocks too; `done` moves both marks. |
+| `--end` | Check for significant run (see `{{SELF_PATH}}` § Update Protocol) → if yes, run `--pctx` first. Then run `{{BIN_DIR}}/owrap stop` (reversible via `{{BIN_DIR}}/owrap session restore <id>`). |
+| `--prune` | Read `{{SELF_PATH}}` § Decision Pruning and follow it to the letter. It is the only step that removes entries from project Decisions and repository facts. |
 | `--collapse [session-id]` | Read `{{SELF_PATH}}` § Collapse and follow it to the letter. |
 {{IF:RUNNER_ENABLED}}| `audit <topic>` (word "audit" anywhere in text, not a flag) | Dispatch subagents (see Runner Tooling § Subagents) to investigate `<topic>` — split complex topics into sub-topics, one subagent per sub-topic. Wait for all to finish, then synthesize from `{{BIN_DIR}}/owrap agent get` once — only open an individual log if unclear, redispatch with more context instead of re-reading. |
 {{ENDIF}}

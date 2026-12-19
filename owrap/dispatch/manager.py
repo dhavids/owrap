@@ -38,6 +38,7 @@ from .process import find_port_pids, is_alive, server_responsive
 from .state import read_state, write_state
 
 BARE_SESSION_AGE_MINUTES = 30
+ORPHAN_AGE_S = 600
 
 
 class Manager:
@@ -462,113 +463,6 @@ class Manager:
         config = _read_config()
         return config.get("daemon_default_model")
 
-    def append_context_recent(
-        self, title: str, rc: int, ctx: bool = True, kind: str = "msg",
-    ):
-        """
-        Append a recent action entry to the context file.
-        """
-        cp = self.context_path
-        lock = context_lock_path(self.session_id)
-        if not cp.exists():
-            return
-        try:
-            with file_lock(lock):
-                text = cp.read_text()
-                lines = text.splitlines()
-                recent_idx = None
-                for i, line in enumerate(lines):
-                    if line.startswith("## Recent"):
-                        recent_idx = i
-                        break
-                if recent_idx is None:
-                    return
-                now = datetime.now().strftime("%H:%M")
-                now_full = datetime.now().strftime("%Y-%m-%d %H:%M")
-                title_short = title[:60]
-                ctx_str = "ctx=yes" if ctx else "ctx=no"
-                new_entry = (
-                    f"- {now} [{kind}] {title_short} (rc={rc}, {ctx_str})"
-                )
-                # Update last_updated in Session header
-                new_lines_pre = []
-                for line in lines:
-                    if line.startswith("last_updated:"):
-                        new_lines_pre.append(f"last_updated: {now_full}")
-                    else:
-                        new_lines_pre.append(line)
-                lines = new_lines_pre
-                recent_lines = []
-                for line in lines[recent_idx + 1:]:
-                    if line.startswith("## "):
-                        break
-                    if line.strip():
-                        recent_lines.append(line)
-                recent_lines.insert(0, new_entry)
-                recent_lines = recent_lines[:5]
-                before = lines[:recent_idx + 1]
-                after_start = (
-                    recent_idx + 1
-                    + len(lines[recent_idx + 1:])
-                    - len(recent_lines)
-                )
-                for i in range(recent_idx + 1, len(lines)):
-                    if lines[i].startswith("## "):
-                        after_start = i
-                        break
-                else:
-                    after_start = len(lines)
-                after = lines[after_start:]
-                new_lines = before + recent_lines + [""] + after
-                cp.write_text("\n".join(new_lines) + "\n")
-                self._cap_context_sections(cp)
-        except Exception:
-            pass
-
-    def update_frequent_files(self):
-        """
-        Update the Frequent Files section from read log.
-        """
-        cp = self.context_path
-        lock = context_lock_path(self.session_id)
-        read_log = self.read_log_path
-        if not cp.exists() or not read_log.exists():
-            return
-        try:
-            with file_lock(lock):
-                content = read_log.read_text()
-                counts = {}
-                for line in content.splitlines():
-                    match = re.search(r"—\s+(.+)$", line)
-                    if match:
-                        path_str = match.group(1).strip()
-                        counts[path_str] = counts.get(path_str, 0) + 1
-                top5 = sorted(
-                    ((p, c) for p, c in counts.items() if Path(p).exists()),
-                    key=lambda x: x[1], reverse=True
-                )[:5]
-                lines = cp.read_text().splitlines()
-                freq_idx = None
-                for i, line in enumerate(lines):
-                    if line.startswith("## Frequent Files"):
-                        freq_idx = i
-                        break
-                if freq_idx is None:
-                    return
-                next_section = len(lines)
-                for i in range(freq_idx + 1, len(lines)):
-                    if lines[i].startswith("## "):
-                        next_section = i
-                        break
-                before = lines[:freq_idx + 1]
-                after = lines[next_section:]
-                entries = [f"- {p} ({c})" for p, c in top5]
-                new_lines = before + entries + [""] + after
-                cp.write_text("\n".join(new_lines) + "\n")
-                self._cap_context_sections(cp)
-        except Exception:
-            pass
-
     def refresh_context_plan(self, plan_path=None):
         """
         Update ## Active Plan section from the first 3 uncompleted steps
@@ -670,7 +564,7 @@ class Manager:
                         f"Return only the compressed content:\n\n{snapshot}"
                     )
                     cmd = (
-                        f"opencode run --attach {least_busy_url} -- "
+                        f"opencode run --server {least_busy_url} -- "
                         f"{shlex.quote(prompt)}"
                     )
                     result = Terminal(verbose=False).run(
@@ -781,9 +675,12 @@ class Manager:
                 except Exception:
                     pass
             if active_ids and SESSIONS_DIR.exists():
+                now = time.time()
                 for d in SESSIONS_DIR.iterdir():
                     managed = d.name not in {"_index", "f"}
-                    if d.is_dir() and managed and d.name not in active_ids:
+                    # A new session's folder exists before its .session file.
+                    settled = now - d.stat().st_mtime > ORPHAN_AGE_S
+                    if d.is_dir() and managed and settled and d.name not in active_ids:
                         shutil.rmtree(d, ignore_errors=True)
 
         self._sweep_bare_sessions(sessions_dir)

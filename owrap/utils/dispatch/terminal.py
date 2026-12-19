@@ -10,8 +10,7 @@ from ..io.atomic import write_atomic
 
 
 _MUTE_LINE_PREFIXES = (
-    "Warning: OPENCODE_SERVER_PASSWORD is not set",
-    "opencode server listening on",
+    "server listening on",
 )
 
 

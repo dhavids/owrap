@@ -76,7 +76,7 @@ class Fallback(Dispatch):
         flag = "--taskf" if mode == "task" else "--execf"
         output_log, run_log, status_file = _MODE_FILES[mode]
 
-        cmd = ["opencode", "run", "--dangerously-skip-permissions"]
+        cmd = ["opencode", "run", "--auto"]
         fb_model = get_dispatch_model(_read_config(), default_to_fast=False)
         if fb_model:
             cmd.extend(["-m", fb_model])

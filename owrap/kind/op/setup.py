@@ -18,6 +18,7 @@ class Setup(Op):
     """
 
     kind = "setup"
+    bare_args = True
 
     usage = {
         "do": {
@@ -25,8 +26,13 @@ class Setup(Op):
             "args": [
                 ("path", "workspace directory (derives name from basename)"),
                 ("docs_root", "path to project/repository records"),
+                ("planner", "--planner <harness>[,<harness>]"),
+                ("executor", "--executor <harness>[,<harness>]"),
             ],
-            "examples": ["/path/to/workspace"],
+            "examples": [
+                "/path/to/workspace",
+                "/path/to/workspace --planner claude --executor opencode",
+            ],
         },
     }
 
@@ -36,13 +42,13 @@ class Setup(Op):
     # Public Methods
 
     def do(
-        self, path: str = None, project_name: str = None, workspace: str = None,
-        docs_root: str = None, allow_all: bool = None, oread: bool = None,
-        planners: list = None, executors: list = None,
+        self, path: str = None, docs_root: str = None, name: str = None,
+        workspace: str = None, allow_all: bool = None, oread: bool = None,
+        planner: str = None, executor: str = None,
     ) -> None:
-        workspace, project_name = self._resolve_setup_target(
-            path, project_name, workspace,
-        )
+        planners = planner.split(",") if planner else None
+        executors = executor.split(",") if executor else None
+        workspace, project_name = self._resolve_setup_target(path, name, workspace)
         record_root, cfg_path, cfg = self._resolve_docs_root(
             workspace, docs_root, project_name,
         )
@@ -90,7 +96,10 @@ class Setup(Op):
                 self._fail(f"workspace '{ws}' is not a directory.")
             workspace = str(ws)
         else:
-            self._fail("positional <path> required, or --name <n> --workspace <path>.")
+            self._fail(
+                "positional <path> required (`.` for the current directory), "
+                "or --name <n> --workspace <path>."
+            )
         return workspace, project_name
 
     def _resolve_docs_root(self, workspace, docs_root, project_name) -> tuple:

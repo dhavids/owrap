@@ -6,7 +6,8 @@ transcript whenever a switch goes ahead.
 import time
 
 from . import state
-from .dispatch import CTX_MIN_CHARS, _pending_excerpt_len
+from .dispatch import _pending_excerpt_len, _window_lines
+from ..utils import config_keys
 from ..utils.paths import (
     claude_transcript_path, codex_transcript_path, get_workspace_path,
 )
@@ -23,7 +24,7 @@ def check_switch(session_id: str, force: bool = False) -> None:
     if force:
         return
     pending = max((size for _, _, size in _pending(session_id)), default=0)
-    if pending < CTX_MIN_CHARS:
+    if pending < config_keys.ctx_min_chars():
         return
     if state.ctx_dispatch_status(session_id) == "running":
         raise ValueError(
@@ -33,7 +34,7 @@ def check_switch(session_id: str, force: bool = False) -> None:
         )
     raise ValueError(
         f"{pending} chars of work are unrecorded. Run `owrap ctx start` or "
-        "`owrap updr start --ctx` (or `--ctx manual` while opencode is "
+        "`owrap pctx start` (or `--ctx manual` while opencode is "
         "down) before switching, or pass 'force' to discard them."
     )
 
@@ -46,7 +47,7 @@ def reset_windows(session_id: str) -> None:
     now_ns = time.time_ns()
     for window_id, _, _ in _pending(session_id):
         counters = state.read_window_state(session_id, window_id)
-        counters["transcript_cursor_ns"] = now_ns
+        state.advance_marks(counters, "pctx", now_ns, by="reset")
         state.write_window_state(session_id, counters, window_id)
     state.clear_ctx_failure(session_id)
 
@@ -66,7 +67,7 @@ def _pending(session_id: str) -> list:
     for window_id, source, path in windows:
         if path is None or not path.exists():
             continue
-        lines = path.read_text().splitlines()
+        lines = _window_lines(session_id, window_id, path)
         size = _pending_excerpt_len(session_id, window_id, lines, source)
         pending.append((window_id, source, size))
     return pending

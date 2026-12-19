@@ -128,6 +128,29 @@ def list_sessions() -> list:
     return out
 
 
+def project_sessions(project_id: str) -> list:
+    """
+    Ids of the sessions that target `project_id` itself, not a
+    repository or a worktree child.
+    """
+    return [
+        data["session_id"] for data in list_sessions()
+        if data.get("project_id") == project_id
+        and not data.get("repository_id") and not data.get("parent_session_id")
+    ]
+
+
+def taken_message(project_id: str, session_ids: list) -> str:
+    """
+    The refusal for a project that already has live sessions.
+    """
+    return (
+        f"project '{project_id}' already has session {', '.join(session_ids)}: "
+        f"attach one with `owrap attach <id>` and stop the others with "
+        f"`owrap session stop <id>`."
+    )
+
+
 def _rebind_stale_anchor(
     sid: str, token: str, pointer_dir: Path, pointer_fn, session_key: str,
 ) -> None:

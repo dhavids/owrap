@@ -183,14 +183,14 @@ class Agent(Dispatch):
         else:
             exec_prompt = f"--executor {dispatch_data}"
 
-        cmd = ["opencode", "run", "--thinking", "--dir", str(get_workspace_path())]
+        cmd = ["opencode", "run", "--thinking"]
         if work.allow_all():
-            cmd.append("--dangerously-skip-permissions")
+            cmd.append("--auto")
         dispatch_model = get_dispatch_model(ctx_cfg, override=model, default_to_fast=True)
         if dispatch_model:
             cmd.extend(["-m", dispatch_model])
         if url:
-            cmd.extend(["--attach", url])
+            cmd.extend(["--server", url])
         cmd.extend(["--", shlex.quote(exec_prompt)])
 
         state = work.new_signal_state()

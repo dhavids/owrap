@@ -19,6 +19,8 @@ servers past `idle_shutdown_s`.
 
 | Command | Effect |
 |---|---|
+| `owrap get config` | Show config values grouped by where each comes from |
+| `owrap set config` | Set a config value for a workspace or the base |
 | `owrap start project` | Start a targeted project session |
 | `owrap add project` | Select or create a regular subproject, or create scratch notes |
 | `owrap set project` | Return the current project session to main, select an existing subproject, or set its risk level |
@@ -39,11 +41,13 @@ servers past `idle_shutdown_s`.
 |---|---|
 | `owrap start ctx` | Queue a session context update |
 | `owrap get decision` | List decisions for a project/repository/session target |
+| `owrap start pctx` | Queue a context, project and repository update |
 | `owrap clear project` | Delete the active target's disposable scratch notes |
 | `owrap get project` | Read a project/subproject's path, goals, decisions and sections |
 | `owrap add proposal` | File a change request for owrap's tooling |
 | `owrap get proposal` | List open owrap tooling proposals, or print the template |
 | `owrap do proposal` | Work a proposal (owrap session) or add a note (any) |
+| `owrap start request` | Ask the worker to run a ctx or pctx update |
 | `owrap do sync` | Stage and merge workspace instructions |
 | `owrap add todo` | Add a goal to a project/repository/session target |
 | `owrap get todo` | List goals for a project/repository/session target |
@@ -66,10 +70,12 @@ servers past `idle_shutdown_s`.
 | Command | Effect |
 |---|---|
 | `owrap start / stop / restart daemon` | Manage the background daemon process directly |
-| `owrap get daemon` | Report whether the daemon is running (and its pid) |
+| `owrap get daemon` | Report whether the daemon is running (pid and active jobs) |
 | `owrap kill daemon` | Kill all running tasks, pool servers, and the daemon itself (optionally scoped to one session) |
 | `owrap clean daemon` | Remove stale session/context/server-log files |
 <!-- END GENERATED: workflow tables -->
+
+owrap-started opencode servers share one password, kept in `runtime/opencode.pw` and exported to `opencode run --server` clients as `OPENCODE_PASSWORD`. A server started before it existed must be restarted.
 
 
 ## Troubleshooting
@@ -86,7 +92,10 @@ servers past `idle_shutdown_s`.
 ## Configuration
 
 Base config: `templates/config.json` → copy to `OWRAP_HOME/configs/base.json`.
-Check `owrap self get config` for live values.
+`owrap get config` lists every key with its value and where it comes from;
+`owrap set config <key> <value> [--workspace <name>] [--base]` changes one. A
+new key added to `templates/config.json` appears in both, and in tab
+completion, with no other change.
 
 <!-- BEGIN GENERATED: config table (templates/build.py) -->
 | Key | Type | Default | Description |
@@ -94,7 +103,7 @@ Check `owrap self get config` for live values.
 | `owrap_runner_enabled` | bool | `true` | Runner on/off switch. When `false`, dispatch tooling (`owrap read`/`exec`/`agent`/`task`, or `owrap fallback start`) is disabled and planner works directly. |
 | `owrap_context_manager_enabled` | bool | `true` | Gates the context-manager pipeline (Update Context/Update Protocol dispatch, including PreCompact), independent of the runner switch above. |
 | `permit_bypass_all` | bool | `false` | When `true`, `owrap p` auto-approves every Bash/Write/Edit call with no rule matching. Explicit opt-in only -- never implied by the runner switch. |
-| `runner_allow_all` | bool | `true` | Always pass `--dangerously-skip-permissions` to opencode dispatches. |
+| `runner_allow_all` | bool | `true` | Pass `--auto` to opencode dispatches, approving every permission request not explicitly denied. |
 | `runner_use_oread` | bool | `true` | Require file reads through `owrap read` (enables Read in permission matcher). |
 | `context_injection_enabled` | bool | `true` | Inject session context file into task/msg prompts. |
 | `default_research` | string | — | Default target for legacy positional `start`. |
@@ -107,8 +116,10 @@ Check `owrap self get config` for live values.
 | `max_requests_per_server` | int | `10` | Request quota per server before graceful eviction. |
 | `idle_shutdown_s` | float | `300` | Idle seconds before server shutdown. |
 | `daemon_interval_s` | float | `10` | Seconds between daemon pool-lifecycle checks. |
-| `ctx_check_interval_s` | float | `900` | Seconds between the daemon's background checks for an attached window's unprocessed transcript diff -- an auto-dispatch still only fires once the excerpt clears `CTX_MIN_CHARS` (5k) and this window's own 5-min cooldown, and otherwise follows a 15m/1h/2h schedule that cycles back to 15m after repeated opencode-down failures. |
+| `ctx_check_interval_s` | float | `900` | Seconds between the daemon's background checks for an attached window's unprocessed transcript diff -- an auto-dispatch still only fires once the excerpt clears `CTX_MIN_CHARS` (20k) and this window's own 5-min cooldown, and otherwise follows a 15m/1h/2h schedule that cycles back to 15m after repeated opencode-down failures. |
 | `stale_detach_check_interval_s` | float | `86400` | Seconds between the daemon's sweeps for an attached window gone stale -- idle, or transcript-less, for `STALE_WINDOW_DAYS` (7 days). Only detaches the pointer; the session itself re-attaches normally later. |
+| `housekeeping_interval_s` | float | `60` | Seconds between the daemon's sweeps that trash bare sessions and remove session folders no session file owns. These no longer run inside `owrap refresh`. |
+| `docs_copy_interval_s` | float | `60` | Seconds between the daemon's refreshes of the local `.docs` copy of each workspace's docs root, which another machine can read. Also refreshed after every record update. |
 | `runner_model` | string | — | Model for regular runner dispatch (`owrap task start`/`owrap exec start`). |
 | `context_manager_model` | string | — | Model for context-manager tasks (Update Context/Update Protocol dispatch). |
 | `context_fallback_model` | string | — | Fallback model when `context_manager_model` isn't set. |
@@ -117,6 +128,17 @@ Check `owrap self get config` for live values.
 | `stall_notify_s` | int | `120` | Seconds before notification for a stalled job. |
 | `watchdog_poll_s` | int | `10` | Watchdog polling interval. |
 | `expected_duration_*` | int | varies | Expected duration thresholds for msg/read/task/exec. |
+| `ctx_limit_chars` | int | `100000` | The most transcript one update reads, in characters; the oldest text is dropped past it. |
+| `ctx_start` | float | `0.2` | Fraction of `ctx_limit_chars` of new transcript at which `ctx` starts, and repeats (0.2 = every 20%). |
+| `pctx_start` | float | `0.6` | Fraction of `ctx_limit_chars` of new transcript at which `pctx` starts trying (0.6 = 60%); it also runs at compaction. |
+| `decision_limit` | int | `50` | Decisions at which a prune is required: every response ends with a request to prune. |
+| `decision_notice` | float | `0.7` | Fraction of `decision_limit` at which a prune is suggested. |
+| `decision_escalate` | float | `0.8` | Fraction of `decision_limit` at which the prune is called urgent. |
+| `decision_target` | float | `0.5` | Fraction of `decision_limit` a prune ends at or below. |
+| `inject_decisions` | int | `5` | Newest context decisions printed by refresh and after compaction; 0 prints none. |
+| `inject_readnow` | int | `3` | Read Now files printed by refresh and after compaction; 0 prints none. |
+| `inject_notes` | int | `5` | Newest Note files printed by refresh and after compaction; 0 prints none. |
+| `inject_frequent` | int | `5` | Most worked-on files printed by refresh and after compaction, ranked from the transcript; 0 prints none. |
 <!-- END GENERATED: config table -->
 
 
@@ -164,13 +186,21 @@ when its content needs correction.
 | `done` | `<project_id> <branch_id> [apply]` | `owrap done branch myproject feature-x` |
 
 
+### `owrap config`
+
+| Action | Usage | Example |
+|---|---|---|
+| `get` | `[<key>|base|default] [--workspace <name>]` | `owrap get config` |
+| `set` | `<key> <value|default> [--workspace <name>] [--base]` | `owrap set config ctx_limit_chars 200000` |
+
+
 ### `owrap ctx`
 
 | Action | Usage | Example |
 |---|---|---|
 | `start` | `` | `owrap start ctx` |
 | `template` | `[subproject]` | `owrap template ctx` |
-| `get` | `[template [subproject]|hook]` | `owrap get ctx` |
+| `get` | `[template [subproject]|transcript|hook|remind]` | `owrap get ctx` |
 | `done` | `[--error <reason>] [--force]` | `owrap done ctx` |
 | `add` | `<path> [path...] [--note <text>]` | `owrap add ctx owrap` |
 | `wait` | `<job_id> [<timeout>]` | `owrap wait ctx 7f67b3760d` |
@@ -192,8 +222,8 @@ when its content needs correction.
 
 | Action | Usage | Example |
 |---|---|---|
-| `add` | `<target> "<text>"` | `owrap add decision myproject "Keep the dev/live split"` |
-| `remove` | `<target> <position>` | `owrap remove decision myproject 2` |
+| `add` | `<target> "<text>" ["<text>" ...]` | `owrap add decision myproject "Keep the dev/live split"` |
+| `remove` | `<target> <position> [<position> ...]` | `owrap remove decision myproject 2` |
 | `clear` | `[<target>]` | `owrap clear decision myproject` |
 | `get` | `[<target> [<position|all>]]` | `owrap get decision myproject 1` |
 
@@ -220,6 +250,18 @@ when its content needs correction.
 | Action | Usage | Example |
 |---|---|---|
 | `set` | `<slot> <query> [workspace]` | `owrap set model runner haiku` |
+
+
+### `owrap pctx`
+
+| Action | Usage | Example |
+|---|---|---|
+| `done` | `[--error <reason>] [--force]` | `owrap done pctx` |
+| `add` | `<path> [path...] [--note <text>]` | `owrap add pctx owrap` |
+| `wait` | `<job_id> [<timeout>]` | `owrap wait pctx 7f67b3760d` |
+| `start` | `[<subproject>]` | `owrap start pctx` |
+| `template` | `[subproject]` | `owrap template pctx` |
+| `get` | `[memory|transcript]` | `owrap get pctx` |
 
 
 ### `owrap permit`
@@ -268,6 +310,13 @@ when its content needs correction.
 | `remove` | `<repo_id>` | `owrap remove repository myrepo` |
 | `attach` | `<repo_id> <project_id>` | `owrap attach repository myrepo myproject` |
 | `detach` | `<repo_id> <project_id>` | `owrap detach repository myrepo myproject` |
+
+
+### `owrap request`
+
+| Action | Usage | Example |
+|---|---|---|
+| `start` | `<ctx|pctx> [--wait]` | `owrap start request ctx` |
 
 
 ### `owrap self`

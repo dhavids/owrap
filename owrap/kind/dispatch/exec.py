@@ -77,9 +77,9 @@ class Exec(Dispatch):
         else:
             url = manager.ensure_running()
 
-        cmd = ["opencode", "run", "--thinking", "--dir", str(get_workspace_path())]
+        cmd = ["opencode", "run", "--thinking"]
         if work.allow_all():
-            cmd.append("--dangerously-skip-permissions")
+            cmd.append("--auto")
         ctx_cfg = _read_config()
         exec_model = get_dispatch_model(ctx_cfg, override=model, default_to_fast=False)
         if exec_model:
@@ -93,7 +93,7 @@ class Exec(Dispatch):
         exec_msg = f"--executor --exec {plan_str}".strip()
         exec_msg += " " + ANTI_SUMMARY_SUFFIX
         if url:
-            cmd.extend(["--attach", url])
+            cmd.extend(["--server", url])
             prompt = f"{ctx_instr}{exec_msg}" if ctx_instr else exec_msg
             cmd.extend(["--", shlex.quote(prompt)])
         else:
@@ -194,11 +194,7 @@ class Exec(Dispatch):
         manager.log_time(log_time)
         work.prepend_log_entry(manager.exec_log_path, plan_name)
         try:
-            manager.append_context_recent(
-                plan_name, rc, ctx=ctx_instr is not None, kind="exec",
-            )
             manager.refresh_context_plan(plan_path)
-            manager.update_frequent_files()
         except Exception:
             pass
         if url:

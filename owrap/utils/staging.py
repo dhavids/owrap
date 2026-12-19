@@ -4,8 +4,9 @@ import shlex
 import shutil
 from pathlib import Path
 
+from .checkout import is_development
 from .paths import (
-    CONFIGS_DIR, OWRAP_HOME, TEMPLATES_DIR,
+    CONFIGS_DIR, OWRAP_HOME, OWRAP_ROOT, TEMPLATES_DIR,
     get_workspace_config, staged_dir,
 )
 
@@ -88,7 +89,11 @@ def resolve_placeholders(config: dict, workspace_name: str) -> dict:
     docs_root = config.get("docs_root") or (
         f"{workspace}/docs/research" if workspace else ""
     )
-    bin_dir = config.get("bin_dir") or str(Path.home() / "bin")
+    default_bin = (
+        OWRAP_ROOT / "files" / "bin" if is_development(OWRAP_ROOT)
+        else Path.home() / "bin"
+    )
+    bin_dir = config.get("bin_dir") or str(default_bin)
     owrap_home = str(OWRAP_HOME)
     self_path = str(staged_dir(workspace_name) / "self.md")
     role_files = resolve_role_files(config)
@@ -319,6 +324,7 @@ def stage_claude(
     executable = _executable(bin_dir, "owrap")
     values["PERMIT_COMMAND"] = f"{executable} p"
     values["CTX_COMMAND"] = f"{executable} ctx get hook"
+    values["REMIND_COMMAND"] = f"{executable} ctx get remind"
     values["REFRESH_COMMAND"] = f"{executable} refresh"
     _stage_harness("claude", out_dir, flags, values)
 
@@ -505,7 +511,7 @@ def stage_all(workspace_name: str) -> Path:
         shutil.rmtree(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     for tpl in TEMPLATES_DIR.rglob("*"):
-        if not tpl.is_file():
+        if not tpl.is_file() or "__pycache__" in tpl.parts:
             continue
         relative = tpl.relative_to(TEMPLATES_DIR)
         if relative.parts[0] in HARNESS_FILES:

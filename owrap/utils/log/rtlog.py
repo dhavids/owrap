@@ -5,8 +5,11 @@ import time
 from contextlib import contextmanager
 from datetime import datetime
 
+from ..io.atomic import write_atomic
+from ..io.filelock import file_lock
 from ..paths import (
     RUNTIME_LOG, RUNTIME_LOG_MAX_BYTES, RUNTIME_LOG_GENERATIONS,
+    TALLY_FILE, TALLY_LOCK_FILE,
 )
 
 _MAX_LINE = 3900
@@ -122,3 +125,82 @@ def timed(event, **fields):
         out.update(holder)
         out["dur_s"] = elapsed
         log(event, **out)
+
+
+# Tallies
+
+def tally(event, window_s, ok=True, **fields):
+    """
+    Count a routine `event` instead of logging every occurrence. Counts
+    live in a shared file, and one summary line (`success`, plus `failure`
+    and `last_failure` when any call failed) is logged once `window_s`
+    has passed, or on `flush_tallies`. A failure is also logged at once
+    as `<event>.failed`; numeric `fields` are summed across calls.
+    """
+    if os.environ.get("OWRAP_TEST_MODE"):
+        return
+    summary = None
+    try:
+        now = time.time()
+        with file_lock(TALLY_LOCK_FILE):
+            state = _read_tally()
+            entry = state.get(event)
+            if entry and now - entry["start"] >= entry["window_s"]:
+                summary = _summary(entry, now)
+                entry = None
+            if entry is None:
+                entry = {
+                    "start": now, "window_s": window_s, "ok": 0, "failed": 0,
+                    "sum": {}, "last_failure": None,
+                }
+            if ok:
+                entry["ok"] += 1
+                for key, val in fields.items():
+                    if isinstance(val, (int, float)) and not isinstance(val, bool):
+                        entry["sum"][key] = entry["sum"].get(key, 0) + val
+            else:
+                entry["failed"] += 1
+                entry["last_failure"] = fields
+            state[event] = entry
+            write_atomic(TALLY_FILE, json.dumps(state, default=str))
+    except Exception:
+        return
+    if summary:
+        log(event, **summary)
+    if not ok:
+        log(f"{event}.failed", **fields)
+
+
+def flush_tallies():
+    """
+    Log a summary line for every pending tally and clear them.
+    """
+    if os.environ.get("OWRAP_TEST_MODE"):
+        return
+    try:
+        now = time.time()
+        with file_lock(TALLY_LOCK_FILE):
+            state = _read_tally()
+            if not state:
+                return
+            write_atomic(TALLY_FILE, "{}")
+    except Exception:
+        return
+    for event, entry in state.items():
+        log(event, **_summary(entry, now))
+
+
+def _read_tally():
+    try:
+        return json.loads(TALLY_FILE.read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def _summary(entry, now):
+    out = {"success": entry["ok"], "span_s": round(now - entry["start"])}
+    out.update(entry["sum"])
+    if entry["failed"]:
+        out["failure"] = entry["failed"]
+        out["last_failure"] = entry["last_failure"]
+    return out

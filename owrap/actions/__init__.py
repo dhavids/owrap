@@ -48,6 +48,13 @@ def dispatch(registry: dict, kind: str, action: str, *args) -> str:
     has_var_positional = any(
         p.kind is inspect.Parameter.VAR_POSITIONAL for p in params.values()
     )
+    unknown = [
+        arg for arg in args
+        if isinstance(arg, str) and arg.startswith("--") and len(arg) > 2
+    ]
+    if unknown and not has_var_positional:
+        print(f"ERROR: unknown option {unknown[0]}")
+        instance._usage(action)
     if not has_var_positional:
         # A flag may name a parameter that isn't the trailing one (e.g.
         # `--project` sits between `project_name` and `repository`) --
@@ -68,6 +75,11 @@ def dispatch(registry: dict, kind: str, action: str, *args) -> str:
         )
         kwargs.update(zip(fillable, padded))
         args = padded[len(fillable):]
+    try:
+        inspect.signature(method).bind(*args, **kwargs)
+    except TypeError:
+        print("ERROR: wrong arguments")
+        instance._usage(action)
     return method(*args, **kwargs)
 
 

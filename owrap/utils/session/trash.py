@@ -47,6 +47,14 @@ def restore_from_trash(session_id: str) -> None:
     if not trash_dir.exists():
         raise FileNotFoundError(f"no trashed session '{session_id}' found in {TRASH_DIR}")
 
+    from .resolver import _parse, project_sessions, taken_message
+    for record in (trash_dir / "docs_sessions" / ".session", trash_dir / "session"):
+        if record.exists():
+            project_id = _parse(record).get("project_id")
+            taken = project_sessions(project_id) if project_id else []
+            if taken:
+                raise ValueError(taken_message(project_id, taken))
+
     session_file = trash_dir / "session"
     if session_file.exists():
         target = SESSIONS_DIR / session_id / ".session"

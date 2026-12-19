@@ -129,7 +129,7 @@ class Session(Run):
             self._usage("restore")
         try:
             restore_from_trash(session_id)
-        except FileNotFoundError as exc:
+        except (FileNotFoundError, ValueError) as exc:
             self._fail(exc)
         print(
             f"OWRAP RESTORED  session: {session_id}  (run `owrap session "

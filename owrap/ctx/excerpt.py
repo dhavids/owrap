@@ -1,15 +1,27 @@
 """
-Transcript timestamp parsing and new-content excerpt extraction, for
-both Claude Code (JSONL transcript) and Codex (JSONL rollout) sessions.
+Transcript timestamp parsing, tail reading, per-file tool-call counts and
+new-content excerpt extraction, for both Claude Code (JSONL transcript) and
+Codex (JSONL rollout) sessions.
 """
 import json
 import re
 import shlex
 from datetime import datetime, timezone
+from pathlib import Path
 
 from ..utils.parser.text import extract_useful_lines
 
 MAX_RESULT_CHARS = 100
+# A user prompt is clipped to this; the assistant text around it carries the rest.
+MAX_USER_CHARS = 600
+
+# The input field holding each tool's path, and the field whose length
+# counts as the amount changed
+PATH_FIELDS = {
+    "Read": ("file_path", ""), "Edit": ("file_path", "new_string"),
+    "Write": ("file_path", "content"),
+    "NotebookEdit": ("notebook_path", "new_source"),
+}
 
 
 def ts_ns(stamp) -> int | None:
@@ -99,7 +111,10 @@ def is_context_update_request(text: str) -> bool:
     """
     True when a prompt asks for a context or record update.
     """
-    command = r"(?:--uallm|--muall|--uall|--ctx|--updr|owrap\s+(?:ctx|updr))\b"
+    command = (
+        r"(?:--mpctx|--mctx|--pctx|--uallm|--muall|--uall|--ctx|--updr"
+        r"|owrap\s+(?:(?:start|done|get|add|wait)\s+)?(?:ctx|pctx|updr|request))\b"
+    )
     return bool(
         re.search(rf"^\s*`?{command}", text, re.IGNORECASE)
         or re.search(
@@ -114,7 +129,8 @@ def is_context_update_command(command: str) -> bool:
     True when a shell command runs an owrap context or record update.
     """
     return bool(re.search(
-        r"(?:^|[/\s])owrap\s+(?:ctx|updr|ctx-worker)\b",
+        r"(?:^|[/\s])owrap\s+(?:(?:start|done|get|add|wait)\s+)?"
+        r"(?:ctx|pctx|updr|request|ctx-worker)\b",
         command,
     ))
 
@@ -149,10 +165,27 @@ def has_recognized_transcript_entries(
     return False
 
 
+def user_prompt_line(prompt: str) -> str:
+    """
+    One `[User]` excerpt line for a prompt, clipped to `MAX_USER_CHARS`;
+    "" for harness-injected text (commands, reminders, compaction notes).
+    """
+    prompt = prompt.strip()
+    if not prompt or prompt.startswith("<"):
+        return ""
+    if prompt.startswith("This session is being continued"):
+        return ""
+    flat = " ".join(prompt.split())
+    if len(flat) > MAX_USER_CHARS:
+        flat = flat[:MAX_USER_CHARS] + " …"
+    return f"[User] {flat}"
+
+
 def extract_excerpt_lines(lines: list, cursor_ns: int) -> list:
     """
-    Return assistant prose, Bash commands, file paths and the useful part
-    of their results from transcript lines after `cursor_ns`.
+    Return the user's clipped prompts, assistant prose, Bash commands,
+    file paths and the useful part of their results from transcript
+    lines after `cursor_ns`.
     """
     texts = []
     pending = {}
@@ -178,6 +211,10 @@ def extract_excerpt_lines(lines: list, cursor_ns: int) -> list:
         entry_ts = ts_ns(entry.get("timestamp"))
         if entry_ts is None or entry_ts <= cursor_ns:
             continue
+        if entry_type == "user" and prompt.strip() and not skip_update_turn:
+            user_line = user_prompt_line(prompt)
+            if user_line:
+                texts.append(user_line)
         if entry_type == "assistant":
             for block in content:
                 if not isinstance(block, dict):
@@ -311,3 +348,104 @@ def extract_codex_excerpt_lines(lines: list, cursor_ns: int) -> list:
             for path in item.get("changes", {}):
                 texts.append(f"[FileChange] {path}")
     return texts
+
+
+def _stamp_at(handle, offset: int):
+    """
+    The timestamp of the first line that starts after `offset` and has one,
+    or None if the next 50 lines have none.
+    """
+    handle.seek(offset)
+    handle.readline()
+    for _ in range(50):
+        line = handle.readline()
+        if not line:
+            return None
+        try:
+            stamp = ts_ns(json.loads(line).get("timestamp"))
+        except (json.JSONDecodeError, AttributeError):
+            continue
+        if stamp is not None:
+            return stamp
+    return None
+
+
+def read_after(path, after_ns: int) -> list:
+    """
+    The transcript lines from 256 KB before the first entry newer than
+    `after_ns` to the end, at most the last 32 MB.
+    """
+    margin = 256 * 1024
+    cap = 32 * 1024 * 1024
+    size = Path(path).stat().st_size
+    with open(path, "rb") as handle:
+        low, high = 0, size
+        # Find the offset where entries turn newer than the mark
+        while high - low > margin:
+            mid = (low + high) // 2
+            stamp = _stamp_at(handle, mid)
+            # An unknown stamp narrows toward the start, so more is read
+            if stamp is None or stamp > after_ns:
+                high = mid
+            else:
+                low = mid
+        start = max(low - margin, size - cap, 0)
+        handle.seek(start)
+        # Drop the partial line the offset landed in
+        if start:
+            handle.readline()
+        data = handle.read()
+    return data.decode("utf-8", "replace").splitlines()
+
+
+def read_end(path, size: int = 1024 * 1024) -> list:
+    """
+    The last `size` bytes of a transcript as whole lines.
+    """
+    with open(path, "rb") as handle:
+        handle.seek(0, 2)
+        start = max(0, handle.tell() - size)
+        handle.seek(start)
+        # Drop the partial line the offset landed in
+        if start:
+            handle.readline()
+        return handle.read().decode("utf-8", "replace").splitlines()
+
+
+def tally_files(lines: list, after_ns: int) -> tuple:
+    """
+    Count the file tool calls in transcript `lines` newer than `after_ns`;
+    returns (per-file counts, newest timestamp seen).
+    """
+    found = {}
+    newest = after_ns
+    for line in lines:
+        try:
+            entry = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if entry.get("type") != "assistant":
+            continue
+        stamp = ts_ns(entry.get("timestamp"))
+        content = entry.get("message", {}).get("content", [])
+        if stamp is None or stamp <= after_ns or not isinstance(content, list):
+            continue
+        for block in content:
+            if not isinstance(block, dict) or block.get("type") != "tool_use":
+                continue
+            fields = PATH_FIELDS.get(block.get("name"))
+            tool_input = block.get("input", {})
+            path = tool_input.get(fields[0], "") if fields else ""
+            if not path:
+                continue
+            row = found.setdefault(
+                path, {"reads": 0, "edits": 0, "chars": 0, "last_ns": 0},
+            )
+            if block["name"] == "Read":
+                row["reads"] += 1
+            else:
+                row["edits"] += 1
+                row["chars"] += len(str(tool_input.get(fields[1], "")))
+            row["last_ns"] = max(row["last_ns"], stamp)
+            newest = max(newest, stamp)
+    return found, newest
