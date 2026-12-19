@@ -25,15 +25,26 @@ def main() -> int:
             "opencode is unavailable: context will not update by itself "
             "(use --mctx/--mpctx) and runner commands are off."
         )
+    launcher = destination / "owrap"
+    command = str(launcher)
     if is_development(root):
         print(f"Development runtime: {root / 'files' / 'state'}")
     else:
-        print("Ensure ~/bin is on PATH.")
+        found = shutil.which("owrap")
+        if found is None:
+            print(
+                f"{destination} is not on PATH: add "
+                f'export PATH="{destination}:$PATH" to your shell profile.'
+            )
+        elif Path(found).resolve() != launcher.resolve():
+            print(f"owrap on PATH is {found}, not the launcher just installed.")
+        else:
+            command = "owrap"
     workspace_hint = (
         root / "files" / "workspace"
         if is_development(root) else Path("<workspace-path>")
     )
-    print(f"Next: {destination / 'owrap'} setup {workspace_hint}")
+    print(f"Next: {command} setup {workspace_hint}")
     return 0
 
 
